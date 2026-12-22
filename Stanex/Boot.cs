@@ -9,8 +9,8 @@ namespace Stanex;
 /// </summary>
 static class Boot
 {
-    /// <summary>Long after a start, a sign-in isn't the power-on any more.</summary>
-    static readonly TimeSpan Fresh = TimeSpan.FromMinutes(30);
+    /// <summary>Long after a start, a sign-in isn't the power-on any more. Each start is played once, so this can be generous.</summary>
+    static readonly TimeSpan Fresh = TimeSpan.FromHours(3);
     internal static string State { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Stanex", "played.txt");
 
     /// <summary>The newest start of Windows, or null when the log can't be read.</summary>

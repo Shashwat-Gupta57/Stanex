@@ -3,8 +3,9 @@
 **Sta**rtup a**n**imations **ex**ecutor: when your PC powers on, your desktop builds itself in front of you.
 
 Eight cursors, each in its own colour, put your desktop together the way a person would build it in a design tool: they drag out
-the wallpaper, the taskbar and its buttons, your desktop icons and your open windows with a selection rectangle and a size label,
-wipe each part in, type the window titles, and paste repeated icons from a right-click menu. Then it is your desktop, as it was.
+the wallpaper, the taskbar and its buttons, and your open windows with a selection rectangle and a size label, wipe each part in,
+type the window titles and the texts in them, and paste your desktop icons from a right-click menu, each expanding into place. Then it
+is your desktop, as it was.
 
 It plays only after a real power-on: starting from shutdown, or waking from hibernation. Not after sleep, not after unlocking.
 
@@ -15,6 +16,8 @@ administrator rights) and plays once. From then on it plays by itself after each
 Settings > Extensions. Remove it in Windows' Apps like any other app.
 
 - `Stanex.exe --try` plays now. Esc skips.
+- `Stanex.exe --diagnose` shows what it would build, as numbers, without showing anything.
+- What each run saw is in `%LOCALAPPDATA%\Stanex\last-run.txt` (numbers only).
 
 ## Privacy
 

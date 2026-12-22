@@ -44,6 +44,7 @@ sealed class Tour : Window
     readonly List<Agent> agents = [];
 
     public Task Finished => done.Task;
+    public bool WasSkipped => skipped;
 
     /// <summary>Black over the screen at once, and left out of pictures of the screen, so that what is under it can be pictured. <see cref="Play"/> builds.</summary>
     /// <param name="place">Where its window goes, in pixels: the screen itself, or somewhere else in tests.</param>
@@ -147,6 +148,32 @@ sealed class Tour : Window
         return [frame, label];
     }
 
+    /// <summary>Several boxes expand out of their corners, one shortly after the other, with their sizes: icons of a column, or taskbar buttons.</summary>
+    async Task<UIElement[]> Expand(Agent a, IReadOnlyList<Rect> boxes, double each)
+    {
+        var parts = new List<UIElement>();
+        var growing = new List<Task>();
+        foreach (var box in boxes)
+        {
+            var brush = new SolidColorBrush(a.Colour);
+            var frame = new Rectangle { Stroke = brush, StrokeThickness = 1.3 * scale, Fill = new SolidColorBrush(Color.FromArgb(0x1C, a.Colour.R, a.Colour.G, a.Colour.B)), IsHitTestVisible = false };
+            Panel.SetZIndex(frame, 50);
+            scene.Children.Add(frame);
+            parts.Add(frame);
+            growing.Add(Run(each, e =>
+            {
+                var now = new Rect(box.TopLeft, Between(box.TopLeft, box.BottomRight, e));
+                Canvas.SetLeft(frame, now.X);
+                Canvas.SetTop(frame, now.Y);
+                (frame.Width, frame.Height) = (now.Width, now.Height);
+            }));
+            a.MoveTo(box.BottomRight);
+            await Pause(50);
+        }
+        await Task.WhenAll(growing);
+        return [.. parts];
+    }
+
     /// <summary>The real picture of a part comes in from the left, but only what can be seen of it.</summary>
     async Task Wipe(Geometry shows, Rect box, double ms)
     {
@@ -159,17 +186,18 @@ sealed class Tour : Window
         shown.Children.Add(shows);
     }
 
-    /// <summary>Text typed into a dark field, with the cursor at its end.</summary>
-    async Task<UIElement> Type(Agent a, string text, Rect strip)
+    /// <summary>Text typed into a dark field, with the cursor at its end; a small one sits right on the text it writes.</summary>
+    async Task<UIElement> Type(Agent a, string text, Rect strip, bool small = false)
     {
         text = text.Length > 48 ? text[..47] + "…" : text;
-        var typed = new TextBlock { Foreground = Brushes.White, FontSize = 12.5 * scale, FontFamily = new FontFamily("Cascadia Mono, Consolas") };
-        var field = new Border { Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x16, 0x16, 0x1A)), BorderBrush = new SolidColorBrush(a.Colour), BorderThickness = new(1.2 * scale), CornerRadius = new(6 * scale), Padding = new(8 * scale, 3 * scale, 8 * scale, 4 * scale), Child = typed, IsHitTestVisible = false };
+        double size = small ? Math.Clamp(strip.Height * .62, 9 * scale, 13 * scale) : 12.5 * scale;
+        var typed = new TextBlock { Foreground = Brushes.White, FontSize = size, FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+        var field = new Border { Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x16, 0x16, 0x1A)), BorderBrush = new SolidColorBrush(a.Colour), BorderThickness = new(1.2 * scale), CornerRadius = new((small ? 3 : 6) * scale), Padding = small ? new(3 * scale, 0, 3 * scale, 1 * scale) : new(8 * scale, 3 * scale, 8 * scale, 4 * scale), Child = typed, IsHitTestVisible = false };
         Panel.SetZIndex(field, 60);
-        Canvas.SetLeft(field, strip.X + 10 * scale);
-        Canvas.SetTop(field, strip.Y + Math.Max(0, (strip.Height - 26 * scale) / 2));
+        Canvas.SetLeft(field, small ? strip.X : strip.X + 10 * scale);
+        Canvas.SetTop(field, small ? strip.Y + Math.Max(0, (strip.Height - size * 1.45) / 2) : strip.Y + Math.Max(0, (strip.Height - 26 * scale) / 2));
         scene.Children.Add(field);
-        double perSecond = Random.Shared.Next(30, 70);
+        double perSecond = small ? Random.Shared.Next(60, 110) : Random.Shared.Next(30, 70);
         await Run(Math.Max(250, text.Length / perSecond * 1000), e =>
         {
             typed.Text = text[..(int)Math.Round(text.Length * e)] + "▏";
@@ -245,12 +273,25 @@ sealed class Tour : Window
                     Remove(field);
                     break;
                 case LayerKind.Icon when pastedFirstIcon:
-                    // Repeated ones are pasted: the first was built, the others are copies of it.
+                    // Repeated ones are pasted: the first was built, the others are copies of it, a column at a time.
                     await Fly(a, layer.Box.TopLeft);
-                    await Menu(a, "Paste", "Copy", "Paste", "-", "Add hover effect");
-                    var pasted = await Drag(a, layer.Box, 240);
-                    await Wipe(layer.Shows, layer.Box, 260);
+                    await Menu(a, layer.Count > 1 ? $"Paste ×{layer.Count}" : "Paste", "Copy", layer.Count > 1 ? $"Paste ×{layer.Count}" : "Paste", "-", "Add hover effect");
+                    var pasted = layer.Parts is { Count: > 1 } icons ? await Expand(a, icons, 260) : await Drag(a, layer.Box, 320);
+                    await Wipe(layer.Shows, layer.Box, 360);
                     Remove(pasted);
+                    break;
+                case LayerKind.Text:
+                    // Written in by the agent where it is in the window, then the real one comes.
+                    await Fly(a, new(layer.Box.X, layer.Box.Y + layer.Box.Height / 2));
+                    var written = await Type(a, layer.Text.Length > 40 ? layer.Text[..39] + "…" : layer.Text, layer.Box, small: true);
+                    await Wipe(layer.Shows, layer.Box, 160);
+                    Remove(written);
+                    break;
+                case LayerKind.TaskButton when layer.Parts is { Count: > 1 } buttons:
+                    await Fly(a, layer.Box.TopLeft);
+                    var expanded = await Expand(a, buttons, 220);
+                    await Wipe(layer.Shows, layer.Box, 260);
+                    Remove(expanded);
                     break;
                 default:
                     if (layer.Kind == LayerKind.Icon) pastedFirstIcon = true;

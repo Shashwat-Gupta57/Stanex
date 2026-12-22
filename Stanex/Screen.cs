@@ -36,7 +36,8 @@ static class Screen
     }
 
     /// <summary>The parts of the desktop, as the agents will build them.</summary>
-    public static Desk Read(double scale)
+    /// <param name="withTexts">Also what can be read in the windows, which takes longer: only once, when the desktop has settled.</param>
+    public static Desk Read(double scale, bool withTexts = true)
     {
         var main = Main;
         nint bar = FindWindowW("Shell_TrayWnd", null);
@@ -44,9 +45,43 @@ static class Screen
         List<Rect> Buttons() => taskbar is null ? [] : Ask(() => AutomationElement.FromHandle(bar).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))
             .Cast<AutomationElement>().Select(b => b.Current.BoundingRectangle).Where(b => !b.IsEmpty && b.Width >= 16 && b.Height >= 16).Distinct().Take(40).ToList()) ?? [];
         var buttons = Buttons();
-        // The taskbar's parts are made by Windows on the first question, and may come back empty then (seen on 2026-12-22).
+        // Windows 11's taskbar shares its buttons only some of the time (seen on 2026-12-22, also to PowerShell); without them it is built as one piece.
         if (buttons.Count == 0) { Thread.Sleep(150); buttons = Buttons(); }
-        return new(main, taskbar, buttons, Icons(), Windows(bar), Math.Round(32 * scale));
+        var windows = Windows(bar);
+        return new(main, taskbar, buttons, Icons(), [.. windows.Select(w => (w.Box, w.Title))], Math.Round(32 * scale)) { Texts = withTexts ? Texts(windows, scale) : [] };
+    }
+
+    static readonly System.Windows.Automation.Condition readable = new OrCondition(
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Header),
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem));
+
+    /// <summary>
+    /// What can be read in the windows, for the agents to write in: labels, buttons, tabs, menus and links that are seen, at most 15 a window and
+    /// 40 in all, read from the top down. Only in memory.
+    /// </summary>
+    static List<(Rect, string, int)> Texts(List<(nint Handle, Rect Box, string Title)> windows, double scale)
+    {
+        // All windows at once; together they get 0.6 s, as some have very many parts.
+        var asking = windows.Select(w => Task.Run(() => Ask(() =>
+        {
+            var cache = new CacheRequest();
+            foreach (var property in new[] { AutomationElement.NameProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsOffscreenProperty }) cache.Add(property);
+            using (cache.Activate())
+                return AutomationElement.FromHandle(w.Handle).FindAll(TreeScope.Descendants, readable).Cast<AutomationElement>()
+                    .Select(e => (Box: e.Cached.BoundingRectangle, Text: e.Cached.Name.Trim(), e.Cached.IsOffscreen)).ToList();
+        }))).ToArray();
+        Task.WaitAll(asking, 600);
+        var found = new List<(Rect, string, int)>();
+        for (int w = 0; w < windows.Count && found.Count < 40; w++)
+        {
+            if (!asking[w].IsCompletedSuccessfully || asking[w].Result is not { } parts) continue; // too slow: built without its texts
+            var box = windows[w].Box;
+            found.AddRange(parts.Where(p => !p.IsOffscreen && p.Text.Length is > 0 and <= 80 && !p.Box.IsEmpty && box.Contains(p.Box) && p.Box.Width >= 12 * scale && p.Box.Height is > 0 && p.Box.Height <= 60 * scale)
+                .OrderBy(p => p.Box.Y).ThenBy(p => p.Box.X).Take(15).Take(40 - found.Count).Select(p => (p.Box, p.Text, w)));
+        }
+        return found;
     }
 
     /// <summary>The icons on the desktop, which is a list in Explorer's window behind everything.</summary>
@@ -64,9 +99,9 @@ static class Screen
     }
 
     /// <summary>Windows that can be seen, from the top one down, as the window manager draws them (without their shadow).</summary>
-    static List<(Rect, string)> Windows(nint taskbar)
+    static List<(nint Handle, Rect Box, string Title)> Windows(nint taskbar)
     {
-        var found = new List<(Rect, string)>();
+        var found = new List<(nint, Rect, string)>();
         EnumWindows((window, _) =>
         {
             if (window == taskbar || !IsWindowVisible(window) || IsIconic(window)) return true;
@@ -76,7 +111,7 @@ static class Screen
             if (GetWindowTextW(window, title, title.Capacity) == 0) return true;
             if (DwmGetWindowAttribute(window, 9 /* frame bounds */, out RECT r, Marshal.SizeOf<RECT>()) != 0 || r.Right - r.Left < 60 || r.Bottom - r.Top < 40) return true;
             if (title.ToString() is "Program Manager") return true; // the desktop itself
-            found.Add((new Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), title.ToString()));
+            found.Add((window, new Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), title.ToString()));
             return true;
         }, 0);
         return found;
