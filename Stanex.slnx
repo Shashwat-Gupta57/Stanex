@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Stanex/Stanex.csproj" />
+  <Project Path="Stanex.Tests/Stanex.Tests.csproj" />
+</Solution>
