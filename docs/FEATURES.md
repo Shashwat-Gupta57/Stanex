@@ -59,7 +59,7 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
   `--start` at this user's sign-in and at each new event 27 (waking from hibernation signs nobody in), only while signed in, with this
   user's rights; and an entry in Apps (`--uninstall` removes all, also what it remembers). No administrator rights.
 - `--start`: if a start is to be played, black over the screen at once (left out of screen pictures, `SetWindowDisplayAffinity`), then
-  wait until signed in (the input desktop is "Default") and Explorer has its taskbar and desktop, 1.2 s more, picture what is under the
+  wait until signed in (Windows says the session is unlocked, WTSSessionInfoEx, and the input desktop is "Default"; the desktop alone isn't enough, as the lock screen shows on it too) and Explorer has its taskbar and desktop, 1.2 s more, picture what is under the
   black, and build.
 
 ## No desktop seen before it is built

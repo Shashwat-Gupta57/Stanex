@@ -169,8 +169,21 @@ static class App
         notes.AppendLine($"  taskbar and desktop there after {clock.ElapsedMilliseconds / 1000.0:0.0} s");
     }
 
-    /// <summary>The keyboard goes to this user's desktop, not to the sign-in screen.</summary>
-    static bool IsUnlocked()
+    /// <summary>
+    /// Signed in and unlocked: Windows says the session isn't locked, and the keyboard goes to this user's desktop. The desktop alone isn't
+    /// enough: the lock screen's picture is shown on it too, so Stanex once built while it was still up (seen on 2026-12-23).
+    /// </summary>
+    static bool IsUnlocked() => !Locked() && InputOnDefault();
+
+    /// <summary>The session's lock state, as Windows keeps it (WTSSessionInfoEx; its flags: 0 locked, 1 unlocked). Unknown counts as locked.</summary>
+    static bool Locked()
+    {
+        if (!WTSQuerySessionInformationW(0, -1 /* this session */, 25 /* WTSSessionInfoEx */, out nint info, out int bytes)) return true;
+        try { return bytes < 20 || Marshal.ReadInt32(info, 16 /* Level, then 8-aligned: SessionId, SessionState, SessionFlags */) != 1; }
+        finally { WTSFreeMemory(info); }
+    }
+
+    static bool InputOnDefault()
     {
         nint desktop = OpenInputDesktop(0, false, 0x0100 /* switch */);
         if (desktop == 0) return false;
@@ -183,6 +196,8 @@ static class App
     }
 
     [DllImport("user32")] static extern uint GetDpiForSystem();
+    [DllImport("wtsapi32", CharSet = CharSet.Unicode)] static extern bool WTSQuerySessionInformationW(nint server, int session, int what, out nint info, out int bytes);
+    [DllImport("wtsapi32")] static extern void WTSFreeMemory(nint memory);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern nint FindWindowW(string? type, string? title);
     [DllImport("user32")] static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32")] static extern bool CloseDesktop(nint desktop);
