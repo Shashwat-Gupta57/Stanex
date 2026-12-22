@@ -8,9 +8,13 @@ wipe each part in, type the window titles, and paste repeated icons from a right
 
 It plays only after a real power-on: starting from shutdown, or waking from hibernation. Not after sleep, not after unlocking.
 
-## Try it
+## Install and try
 
-Run `Stanex.exe`. It plays once on your main screen. Esc skips.
+Download `Stanex.exe` from the [releases](https://github.com/Shashwat-Gupta57/Stanex/releases) and open it: it installs itself for you only (no
+administrator rights) and plays once. From then on it plays by itself after each power-on. Dyna offers it too, in its setup and under
+Settings > Extensions. Remove it in Windows' Apps like any other app.
+
+- `Stanex.exe --try` plays now. Esc skips.
 
 ## Privacy
 

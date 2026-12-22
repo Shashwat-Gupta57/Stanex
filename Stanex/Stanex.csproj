@@ -6,7 +6,7 @@
     <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
     <AssemblyName>Stanex</AssemblyName>
     <RootNamespace>Stanex</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>Stanex</Product>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -26,6 +26,10 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Stanex.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.1" />
   </ItemGroup>
 
 </Project>

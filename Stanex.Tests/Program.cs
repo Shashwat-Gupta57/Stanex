@@ -25,6 +25,12 @@ Check(layers.Where(l => l.Text == "Hidden").All(l => Near(l.Shows.GetArea(), 0))
 Check(layers.Single(l => l.Kind == LayerKind.Title && l.Text == "Editor").Box.Height == 40 && layers.Count(l => l.Kind == LayerKind.TaskButton) == 2 && layers.Count(l => l.Kind == LayerKind.Icon) == 2, "each window has its title strip, and the taskbar its buttons");
 Check(Plan.Of(desk with { Taskbar = null, Buttons = [], Icons = [], Windows = [] }) is [{ Kind: LayerKind.Background } only] && Near(only.Shows.GetArea(), screen.Width * screen.Height), "an empty desktop is all wallpaper");
 
+var now = new DateTime(2026, 12, 22, 9, 0, 0, DateTimeKind.Utc);
+Check(Boot.Choose((500, now.AddMinutes(-2)), 400, now) == 500 && Boot.Choose((500, now.AddMinutes(-2)), 500, now) is null && Boot.Choose((500, now.AddHours(-2)), 400, now) is null && Boot.Choose(null, 0, now) is null, "plays a new start once, and not long after it");
+var task = System.Xml.Linq.XDocument.Parse(Installer.TaskXml(@"PC\Ann & Bo", @"C:\Users\Ann\Stanex.exe"));
+var ns = task.Root!.Name.Namespace;
+Check(task.Descendants(ns + "LogonTrigger").Any() && task.Descendants(ns + "Subscription").Single().Value.Contains("EventID=27") && task.Descendants(ns + "Arguments").Single().Value == "--start" && task.Descendants(ns + "UserId").First().Value == @"PC\Ann & Bo", "its task starts it at sign-in and at each new start, with --start");
+
 if (args.Contains("real"))
 {
     // This PC's desktop, read as the agents will build it: only how many parts, never their names.
@@ -47,8 +53,9 @@ static class Frames
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Startup += async (_, _) =>
             {
-                var tour = new Tour(Paint(desk), desk.Screen, 1.25, Plan.Of(desk), new Point(-9000, 0)) { ShowActivated = false };
+                var tour = new Tour(desk.Screen, 1.25, new Point(-9000, 0)) { ShowActivated = false };
                 tour.Show();
+                _ = tour.Play(Paint(desk), Plan.Of(desk));
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 foreach (double at in new[] { 0.9, 1.8, 2.8, 3.8, 5.0, 6.5 })
                 {

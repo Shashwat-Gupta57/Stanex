@@ -32,6 +32,18 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
   window fades out over the live desktop.
 - About 6–7 s on a desktop with two windows and four icons. No bar: it is a short animation. Esc skips.
 
+## When it plays (`Boot.cs`, `Installer.cs`, `App.cs`)
+
+- A real power-on is a start through Windows' boot manager: Kernel-Boot event 27 in the System log, type 0 (from shutdown), 1 (Fast
+  Startup) or 2 (waking from hibernation). Waking from sleep writes none. `Boot.Choose`: the newest start, if it is newer than the one
+  played last (`%LOCALAPPDATA%\Stanex\played.txt`) and less than 30 minutes old. It is marked as played before playing.
+- `--install` (also when it is just opened): the exe goes to `%LOCALAPPDATA%\Programs\Stanex`, a task "Stanex" in Task Scheduler runs
+  `--start` at this user's sign-in and at each new event 27 (waking from hibernation signs nobody in), only while signed in, with this
+  user's rights; and an entry in Apps (`--uninstall` removes all, also what it remembers). No administrator rights.
+- `--start`: if a start is to be played, black over the screen at once (left out of screen pictures, `SetWindowDisplayAffinity`), then
+  wait until signed in (the input desktop is "Default") and Explorer has its taskbar and desktop, 1.2 s more, picture what is under the
+  black, and build.
+
 ## Testing
 
 - `dotnet run --project Stanex.Tests`: the plan's tests.
@@ -40,6 +52,5 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
 
 ## Not yet
 
-- Playing by itself after a power-on (Task Scheduler at sign-in, reading the kind of start from the event log; staying in the
-  background to notice a wake from hibernation), settings, other animations (Blueprint, Compile, Assemble), several monitors, an
+- Settings, other animations (Blueprint, Compile, Assemble), several monitors, an
   installer and updates, Dyna offering it.

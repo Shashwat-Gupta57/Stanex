@@ -22,7 +22,8 @@ sealed class Tour : Window
     readonly GeometryGroup shown = new() { FillRule = FillRule.Nonzero };
     readonly Rect screen;
     readonly double scale;
-    readonly List<Layer> layers;
+    List<Layer> layers = [];
+    readonly Image picture = new();
     readonly TaskCompletionSource done = new();
     bool ending;
 
@@ -44,15 +45,17 @@ sealed class Tour : Window
 
     public Task Finished => done.Task;
 
+    /// <summary>Black over the screen at once, and left out of pictures of the screen, so that what is under it can be pictured. <see cref="Play"/> builds.</summary>
     /// <param name="place">Where its window goes, in pixels: the screen itself, or somewhere else in tests.</param>
-    public Tour(BitmapSource picture, Rect screen, double scale, List<Layer> layers, Point? place = null)
+    public Tour(Rect screen, double scale, Point? place = null)
     {
         var at = place ?? screen.TopLeft;
-        (this.screen, this.scale, this.layers) = (screen, scale, layers);
+        (this.screen, this.scale) = (screen, scale);
         (WindowStyle, ResizeMode, ShowInTaskbar, Topmost, AllowsTransparency, Background, Cursor, Title) = (WindowStyle.None, ResizeMode.NoResize, false, true, true, Brushes.Black, Cursors.None, "Stanex");
         (Left, Top, Width, Height) = (at.X / scale, at.Y / scale, screen.Width / scale, screen.Height / scale);
         (scene.Width, scene.Height, scene.LayoutTransform, scene.Background) = (screen.Width, screen.Height, new ScaleTransform(1 / scale, 1 / scale), Brushes.Black);
-        scene.Children.Add(new Image { Source = picture, Width = screen.Width, Height = screen.Height, Clip = shown });
+        (picture.Width, picture.Height, picture.Clip) = (screen.Width, screen.Height, shown);
+        scene.Children.Add(picture);
         Content = scene;
         for (int i = 0; i < colours.Length; i++)
         {
@@ -70,8 +73,19 @@ sealed class Tour : Window
             agents.Add(agent);
         }
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Skip(); };
-        SourceInitialized += (_, _) => SetWindowPos(new WindowInteropHelper(this).Handle, -1 /* topmost */, (int)at.X, (int)at.Y, (int)screen.Width, (int)screen.Height, 0x0040 /* show */);
-        ContentRendered += async (_, _) => await Build();
+        SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            SetWindowDisplayAffinity(handle, 0x11 /* left out of pictures of the screen */);
+            SetWindowPos(handle, -1 /* topmost */, (int)at.X, (int)at.Y, (int)screen.Width, (int)screen.Height, 0x0040 /* show */);
+        };
+    }
+
+    /// <summary>The screen as it was just under the black, built layer by layer.</summary>
+    public async Task Play(BitmapSource screenshot, List<Layer> plan)
+    {
+        (picture.Source, layers) = (screenshot, plan);
+        await Build();
     }
 
     // ---- time
@@ -272,5 +286,6 @@ sealed class Tour : Window
         (skipped, ending) = (true, true);
     }
 
+    [DllImport("user32")] static extern bool SetWindowDisplayAffinity(nint window, uint affinity);
     [DllImport("user32")] static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 }
