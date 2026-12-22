@@ -16,6 +16,14 @@ var panes = Shapes.Panes(window, [window, new Rect(0, 0, 50, 50), new Rect(0, 10
 Check(panes.SequenceEqual([new Rect(300, 100, 700, 900), new Rect(0, 100, 300, 900)]), "a window's panes are its big parts, the largest first, never one inside another");
 Check(Shapes.Panes(window, Enumerable.Range(0, 10).Select(i => new Rect(i * 100, 0, 100, 400))).Count == 6, "at most six panes");
 Check(Math.Abs(Shapes.Covered(new Rect(0, 0, 100, 100), [new Rect(50, 0, 100, 100)]) - .5) < .05 && Shapes.Covered(new Rect(0, 0, 100, 100), []) == 0 && Shapes.Covered(new Rect(10, 10, 10, 10), [new Rect(0, 0, 100, 100)]) == 1, "how much of a window those above it cover");
+// Writing and icons found in pixels: a line of two words, a square icon, a picture and a speck on white.
+var page = new byte[200 * 100 * 4];
+Array.Fill(page, (byte)255);
+void Ink(int x, int y, int w, int h) { for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) { int p = (j * 200 + i) * 4; page[p] = page[p + 1] = page[p + 2] = 20; } }
+Ink(10, 10, 80, 10); Ink(120, 10, 20, 20); Ink(10, 40, 60, 50); Ink(150, 60, 2, 2); Ink(100, 70, 20, 8); Ink(125, 70, 20, 8);
+var (inkTexts, inkIcons) = Shapes.Ink(page, 200, 100, [], 1);
+Check(inkTexts.Select(t => t.Box).SequenceEqual([new Rect(10, 10, 80, 10), new Rect(100, 70, 45, 8)]) && inkIcons.Single().Box == new Rect(120, 10, 20, 20) && inkTexts[0].Background == System.Windows.Media.Colors.White, "writing and icons are found in a window's pixels; words close together are one line; pictures and specks are left to the panes");
+Check(Shapes.Empty(new Rect(0, 0, 320, 200), [new Rect(0, 0, 160, 200)]) == new Rect(160, 0, 160, 200) && Shapes.Empty(new Rect(0, 0, 320, 200), [new Rect(0, 0, 320, 200)]) is null, "the background is added in the largest empty part, and not at all when none can be seen");
 Check(!Shapes.BackgroundDue(0, 4) && !Shapes.BackgroundDue(1, 4) && Shapes.BackgroundDue(2, 4) && Shapes.BackgroundDue(2, 3) && Shapes.BackgroundDue(0, 0), "the wallpaper comes once half the windows are built");
 
 var now = new DateTime(2026, 12, 22, 9, 0, 0, DateTimeKind.Utc);
@@ -76,7 +84,8 @@ static class Frames
         thread.Join();
     }
 
-    record Painting(Rect Box, string Title, bool Dark, Rect[] Panes, Part[] Texts, Rect[] Icons);
+    record Words(Rect Box, string Text);
+    record Painting(Rect Box, string Title, bool Dark, Rect[] Panes, Words[] Texts, Rect[] Icons);
 
     /// <summary>A desktop painted from boxes, with the same parts a real one is read into: wallpaper, icons, two windows, the taskbar.</summary>
     static Desk Painted()
@@ -88,7 +97,8 @@ static class Frames
         Painting[] windows =
         [
             new(new Rect(250, 90, 820, 620), "Editor", true, [new Rect(250, 130, 190, 580), new Rect(440, 130, 630, 580)],
-                [new(new Rect(264, 100, 60, 20), "Editor"), new(new Rect(460, 150, 300, 22), "Welcome to the editor"), new(new Rect(460, 186, 420, 22), "Open a file to begin writing"), new(new Rect(460, 222, 360, 22), "or press Ctrl+N for a new one"), new(new Rect(264, 190, 150, 20), "src"), new(new Rect(264, 220, 150, 20), "Program.cs")],
+                [new(new Rect(264, 100, 60, 20), "Editor"), new(new Rect(460, 150, 300, 22), "Welcome to the editor"), new(new Rect(460, 186, 420, 22), "Open a file to begin writing"), new(new Rect(460, 222, 360, 22), "or press Ctrl+N for a new one"), new(new Rect(264, 190, 150, 20), "src"), new(new Rect(264, 220, 150, 20), "Program.cs"),
+                 .. new[] { "static class App", "{", "    static int Main(string[] args)", "    {", "        var desk = Screen.Read();", "        Console.WriteLine(desk);", "        return 0;", "    }", "}" }.Select((line, i) => new Words(new Rect(460, 290 + i * 26, 500, 20), line))],
                 [new Rect(262, 144, 28, 28), new Rect(298, 144, 28, 28), new Rect(334, 144, 28, 28)]),
             new(new Rect(760, 330, 1040, 720), "Browser", false, [new Rect(760, 370, 1040, 50), new Rect(760, 420, 1040, 630)],
                 [new(new Rect(776, 340, 90, 20), "New tab"), new(new Rect(880, 382, 220, 24), "dev.talken.in"), new(new Rect(820, 470, 460, 34), "Build something lovely"), new(new Rect(820, 520, 560, 22), "Eight cursors put your desktop together"), new(new Rect(820, 552, 440, 22), "each time your PC starts.")],
@@ -104,7 +114,16 @@ static class Frames
             foreach (var button in buttons) g.DrawRoundedRectangle(Brushes.SteelBlue, null, new Rect(button.X + 8, button.Y + 8, button.Width - 16, button.Height - 16), 6, 6);
         });
         // Each window pictured on its own, as PrintWindow gives it; the list goes from the top one down.
-        var deskWindows = windows.Reverse().Select(w => new DeskWindow(0, w.Box, w.Title, Render(w.Box, g => Window(g, w), w.Box.TopLeft), w.Panes, w.Texts, w.Icons)).ToList();
+        // Writing and icons are found in each window's picture, as on a real desktop.
+        var deskWindows = windows.Reverse().Select(w =>
+        {
+            var own = Render(w.Box, g => Window(g, w), w.Box.TopLeft);
+            var pixels = new byte[own.PixelWidth * own.PixelHeight * 4];
+            new FormatConvertedBitmap(own, PixelFormats.Bgra32, null, 0).CopyPixels(pixels, own.PixelWidth * 4, 0);
+            var (texts, found) = Shapes.Ink(pixels, own.PixelWidth, own.PixelHeight, [.. w.Panes.Select(p => new Rect(p.X - w.Box.X, p.Y - w.Box.Y, p.Width, p.Height))], 1.25);
+            Part OnScreen(Part p) => p with { Box = new(p.Box.X + w.Box.X, p.Box.Y + w.Box.Y, p.Box.Width, p.Box.Height) };
+            return new DeskWindow(0, w.Box, w.Title, own, w.Panes, [.. texts.Select(OnScreen)], [.. found.Select(OnScreen)]);
+        }).ToList();
         return new Desk(screen, picture, wallpaper, bar, buttons, icons, deskWindows, 1.25);
 
         static void Window(DrawingContext g, Painting w)

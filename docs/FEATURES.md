@@ -5,7 +5,12 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
 ## What is built (`Desk.cs`)
 
 - `Desk`: the main screen's picture, the wallpaper (if found), the taskbar and its buttons, the desktop icons, and the windows from the
-  top one down, all in pixels. Each `DeskWindow` has its own picture, its panes, its texts (`Part`: box and words) and its small icons.
+  top one down, all in pixels. Each `DeskWindow` has its own picture, its panes, its writing and its icons (`Part`: box and the colour behind it).
+- `Shapes.Ink`: writing and icons found in a window's own pixels, so every one is built, also the code in an editor (programs tell little
+  of it). Each region (panes, then the window) has a main colour; what differs clearly is ink; ink on a row with gaps up to 6 px (scaled)
+  joins, touching ink is one piece. 5 to 40 px tall (scaled): writing, or an icon when about square and at least 12 px; specks and pictures
+  are left to the panes. At most 600 pieces of writing and 150 icons a window. `Shapes.Empty`: the largest part of the screen no window or
+  the taskbar covers (grid of 32 × 20), for the background. Both tested.
 - `Shapes.Panes`: of the parts UI Automation gives, the big ones (3% to 85% of the window), largest first, none mostly on top of one
   already taken, at most six. `Shapes.Covered`: how much of a box those above it cover (windows 90% covered are left out, desktop
   icons half covered too). `Shapes.BackgroundDue`: the wallpaper comes once half the windows are built. All tested.
@@ -16,8 +21,7 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
 - `Count()`: how many icons, taskbar buttons and windows, quickly, for looking until settled.
 - `Read(picture, scale)`: windows by `EnumWindows` (visible, not minimised, not cloaked, not tool windows, with a title, not "Program
   Manager", never Stanex's own), their outlines from DWM without shadows; then for all windows at once, within 1.5 s: each one's own picture
-  by `PrintWindow` (so a window partly under another is still whole), and its panes, texts (at most 20, words of 1 to 80 letters) and
-  icons (at most 12) by UI Automation. The taskbar `Shell_TrayWnd` and its buttons (Windows 11 shares them only some of the time; without
+  by `PrintWindow` (so a window partly under another is still whole), its panes by UI Automation, and its writing and icons from that picture. The taskbar `Shell_TrayWnd` and its buttons (Windows 11 shares them only some of the time; without
   them the taskbar is built as one piece); the desktop icons from `SysListView32`; the wallpaper from Windows' own copy
   (`TranscodedWallpaper`, filled to the screen), or the picture itself if there is none. About 1.1 s on this PC with three windows.
   Only in memory; the notes count them, never their words or pictures.
@@ -35,10 +39,13 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
   selections with corner handles and a "W × H" label that fade when done, a ripple and a "Right-click" label, Ctrl+C / Ctrl+V labels,
   and a ring with a label around what was just done.
 - Everything is a job in one queue; each agent takes the next one that can be done. Per window, from the bottom one up: the window is
-  dragged out as a flat surface in its main colour; its panes are dragged in (their own pixels, leaving the places of texts and icons);
-  each text is typed (its pixels come back letter by letter behind a blinking caret); each icon pops in; then a right-click "Add shadow"
+  dragged out as a flat surface in its main colour, and what isn't in a pane wipes in; its panes are dragged in. Writing and icons wait under
+  patches of the colour behind them: each agent types a few lines at a time (the patch draws back behind the text cursor, revealing the real
+  pixels), or pops in up to eight icons; then a right-click "Add shadow"
   rounds its corners and gives it its shadow. The taskbar is dragged and its buttons pop in.
-- The canvas is black until half the windows are built; then a right-click "Add background" tosses the wallpaper in behind them. The
+- The canvas is black until half the windows are built. Then, in the largest empty part of the screen (none: no background), the rest
+  dims, an agent drags a selection over it, right-clicks, and picks "Add background" from a large menu; the wallpaper spreads out from
+  the click behind the windows. The
   desktop icons come after it: the first copied, the others pasted, each popping in with its name typed.
 - Idle agents drift a little. After 9 s what is left goes 2.6 times as fast. At the end they leave, and the window fades over the live
   desktop. About 8–9 s on a painted desktop with two windows and four icons, 120+ frames a second off the screen. Esc skips.

@@ -53,14 +53,25 @@ static class Screen
         var listed = Windows(bar);
         // One that can hardly be seen isn't built: nobody would see it being built.
         var shown = listed.Where((w, i) => Shapes.Covered(w.Box, [.. listed.Take(i).Select(a => a.Box), .. taskbar is { } t ? new[] { t } : []]) < .9).ToList();
-        var reading = shown.Select(w => Task.Run(() => Inside(w.Handle, w.Box, scale))).ToArray();
-        var pictures = shown.Select(w => Task.Run(() => PictureOf(w.Handle, w.Box))).ToArray();
-        Task.WaitAll([.. reading, .. pictures], 1500);
-        var windows = shown.Select((w, i) =>
+        // Each window: its panes as UI Automation tells, its picture, then its writing and icons found in that picture.
+        var reading = shown.Select(w => Task.Run(() =>
         {
-            var (panes, texts, icons) = reading[i].IsCompletedSuccessfully ? reading[i].Result : ([], [], []);
-            return new DeskWindow(w.Handle, w.Box, w.Title, pictures[i].IsCompletedSuccessfully ? pictures[i].Result : null, panes, texts, icons);
-        }).ToList();
+            var panes = Inside(w.Handle, w.Box);
+            var own = PictureOf(w.Handle, w.Box);
+            var source = own ?? Cut(picture, w.Box);
+            if (source is null) return (panes, own, new List<Part>(), new List<Part>());
+            var bgra = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+            var pixels = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
+            bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
+            Rect Local(Rect r) => new(r.X - w.Box.X, r.Y - w.Box.Y, r.Width, r.Height);
+            Part OnScreen(Part p) => p with { Box = new(p.Box.X + w.Box.X, p.Box.Y + w.Box.Y, p.Box.Width, p.Box.Height) };
+            var (texts, icons) = Shapes.Ink(pixels, bgra.PixelWidth, bgra.PixelHeight, [.. panes.Select(Local)], scale);
+            return (panes, own, texts.Select(OnScreen).ToList(), icons.Select(OnScreen).ToList());
+        })).ToArray();
+        Task.WaitAll(reading, 2500);
+        var windows = shown.Select((w, i) => reading[i].IsCompletedSuccessfully && reading[i].Result is var (panes, own, texts, icons)
+            ? new DeskWindow(w.Handle, w.Box, w.Title, own, panes, texts, icons)
+            : new DeskWindow(w.Handle, w.Box, w.Title, null, [], [], [])).ToList();
         // Icons that are seen; those under windows stay under them.
         var above = listed.Select(w => w.Box).Concat(taskbar is { } bar2 ? [bar2] : []).ToList();
         var icons = DesktopIcons().Where(i => Shapes.Covered(i.Box, above) < .5).ToList();
@@ -168,6 +179,13 @@ static class Screen
         }
     }
 
+    /// <summary>Part of the screen's picture, for a window that doesn't draw for others.</summary>
+    static BitmapSource? Cut(BitmapSource picture, Rect box)
+    {
+        var inside = Rect.Intersect(box, new Rect(0, 0, picture.PixelWidth, picture.PixelHeight));
+        return inside.IsEmpty || inside.Width < 1 || inside.Height < 1 ? null : Frozen(new CroppedBitmap(picture, new Int32Rect((int)inside.X, (int)inside.Y, (int)inside.Width, (int)inside.Height)));
+    }
+
     /// <summary>Some windows don't draw for others: all one colour.</summary>
     static bool IsBlank(BitmapSource picture)
     {
@@ -175,42 +193,22 @@ static class Screen
         return grid.Max() - grid.Min() < 3;
     }
 
-    static readonly System.Windows.Automation.Condition parts = new OrCondition(
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Header),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Image),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Pane), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ToolBar), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.List),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Tree), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Tab), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.StatusBar),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuBar), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+    static readonly System.Windows.Automation.Condition parts = new OrCondition([.. new[] { ControlType.Pane, ControlType.Group, ControlType.ToolBar, ControlType.List, ControlType.Tree, ControlType.Document, ControlType.Tab, ControlType.StatusBar, ControlType.MenuBar, ControlType.Edit }
+        .Select(t => new PropertyCondition(AutomationElement.ControlTypeProperty, t))]);
 
-    /// <summary>
-    /// What a window is made of, as UI Automation tells: its large panes, its texts (at most 20, from the top down) and its small icons (at most
-    /// 12). Only in memory; the notes count them, never their words.
-    /// </summary>
-    static (List<Rect> Panes, List<Part> Texts, List<Rect> Icons) Inside(nint window, Rect box, double scale)
+    /// <summary>A window's large panes, as UI Automation tells (its writing and icons are found in its picture).</summary>
+    static List<Rect> Inside(nint window, Rect box)
     {
         var all = Ask(() =>
         {
             var cache = new CacheRequest();
-            foreach (var property in new[] { AutomationElement.NameProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsOffscreenProperty, AutomationElement.ControlTypeProperty }) cache.Add(property);
+            foreach (var property in new[] { AutomationElement.BoundingRectangleProperty, AutomationElement.IsOffscreenProperty }) cache.Add(property);
             using (cache.Activate())
                 return AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, parts).Cast<AutomationElement>()
-                    .Select(e => (Type: e.Cached.ControlType, Box: e.Cached.BoundingRectangle, Name: e.Cached.Name.Trim(), e.Cached.IsOffscreen))
-                    .Where(e => !e.IsOffscreen && !e.Box.IsEmpty && box.Contains(e.Box)).Take(1500).ToList();
+                    .Select(e => (Box: e.Cached.BoundingRectangle, e.Cached.IsOffscreen))
+                    .Where(e => !e.IsOffscreen && !e.Box.IsEmpty && box.Contains(e.Box)).Take(1500).Select(e => e.Box).ToList();
         });
-        if (all is null) return ([], [], []);
-        var structural = new[] { ControlType.Pane, ControlType.Group, ControlType.ToolBar, ControlType.List, ControlType.Tree, ControlType.Document, ControlType.Tab, ControlType.StatusBar, ControlType.MenuBar, ControlType.Edit };
-        var panes = Shapes.Panes(box, all.Where(e => structural.Contains(e.Type)).Select(e => e.Box));
-        var texts = new List<Part>();
-        foreach (var e in all.Where(e => e.Type != ControlType.Image && !structural.Contains(e.Type) && e.Name.Length is > 0 and <= 80 && e.Box.Width >= 12 * scale && e.Box.Height <= 60 * scale).OrderBy(e => e.Box.Y).ThenBy(e => e.Box.X))
-            if (texts.Count < 20 && !texts.Any(t => t.Box.IntersectsWith(e.Box))) texts.Add(new(e.Box, e.Name));
-        var icons = new List<Rect>();
-        foreach (var e in all.Where(e => (e.Type == ControlType.Image || e.Type == ControlType.Button && e.Name.Length == 0) && e.Box.Width <= 56 * scale && e.Box.Height <= 56 * scale && e.Box.Width >= 10 * scale))
-            if (icons.Count < 12 && !icons.Any(i => i.IntersectsWith(e.Box)) && !texts.Any(t => t.Box.IntersectsWith(e.Box))) icons.Add(e.Box);
-        return (panes, texts, icons);
+        return all is null ? [] : Shapes.Panes(box, all);
     }
 
     static BitmapSource Frozen(BitmapSource picture)

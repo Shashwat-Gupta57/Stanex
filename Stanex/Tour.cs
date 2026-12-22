@@ -237,7 +237,7 @@ sealed class Tour : Window
     }
 
     /// <summary>A right-click: a ripple, the pill, a menu as on the site, and the choice in it.</summary>
-    async Task Menu(Agent a, string pick, params string[] items)
+    async Task Menu(Agent a, string pick, string[] items, double size = 1)
     {
         var ripple = new Ellipse { Stroke = Paint(a.Colour), StrokeThickness = 2 * scale, IsHitTestVisible = false };
         above.Children.Add(ripple);
@@ -262,10 +262,13 @@ sealed class Tour : Window
         var menu = new Border
         {
             Background = Paint("#1c1c22", 0xF2), BorderBrush = Paint("#ffffff", 0x2A), BorderThickness = new(1), CornerRadius = new(8), Padding = new(4), Child = list, Opacity = 0,
-            LayoutTransform = new ScaleTransform(scale, scale), IsHitTestVisible = false, Effect = new DropShadowEffect { Color = Colors.Black, Opacity = .5, BlurRadius = 18, ShadowDepth = 4, Direction = 270 },
+            LayoutTransform = new ScaleTransform(scale * size, scale * size), IsHitTestVisible = false, Effect = new DropShadowEffect { Color = Colors.Black, Opacity = .5, BlurRadius = 18, ShadowDepth = 4, Direction = 270 },
         };
-        Canvas.SetLeft(menu, at.X + 6 * scale);
-        Canvas.SetTop(menu, at.Y + 6 * scale);
+        // Where it fits on the screen: to the left or above the cursor at the edges.
+        menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var (mw, mh) = (menu.DesiredSize.Width, menu.DesiredSize.Height);
+        Canvas.SetLeft(menu, at.X + 6 * scale + mw > screen.Right ? at.X - 6 * scale - mw : at.X + 6 * scale);
+        Canvas.SetTop(menu, at.Y + 6 * scale + mh > screen.Bottom ? at.Y - 6 * scale - mh : at.Y + 6 * scale);
         above.Children.Add(menu);
         await Run(120, e => menu.Opacity = e);
         await Pause(100);
@@ -389,14 +392,18 @@ sealed class Tour : Window
 
     void Put(UIElement part) => scene.Children.Insert(scene.Children.IndexOf(above), part);
 
-    /// <summary>A window: flat surface, panes, texts, icons, then its shadow and corners.</summary>
+    /// <summary>
+    /// A window: dragged out as a flat surface, then what isn't in a pane wipes in, then each pane. Writing and icons are hidden under patches
+    /// of the colour behind them, shown with the panes: writing is typed (the patch draws back behind the caret), icons pop in, a few at a time
+    /// for each agent. Then its shadow and round corners.
+    /// </summary>
     void PlanWindow(DeskWindow w, int order, Desk desk, Action built)
     {
         var box = w.Box;
         var picture = w.Picture ?? Piece(desk.Picture, box, box).Source as BitmapSource;
         if (picture is null || box.Width < 2 || box.Height < 2) { built(); return; }
         double r = 8 * scale;
-        var shadow = new Rectangle { Width = box.Width, Height = box.Height, RadiusX = r, RadiusY = r, Fill = Brushes.Black, Opacity = 0, Effect = new BlurEffect { Radius = 28 * scale }, IsHitTestVisible = false };
+        var shadow = new Rectangle { Width = box.Width, Height = box.Height, RadiusX = r, RadiusY = r, Fill = Brushes.Black, Opacity = 0, Effect = new BlurEffect { Radius = 28 * scale }, IsHitTestVisible = false, CacheMode = new BitmapCache() }; // blurred once, not every frame
         Canvas.SetLeft(shadow, box.X);
         Canvas.SetTop(shadow, box.Y + 8 * scale);
         var corners = new RectangleGeometry(new Rect(0, 0, box.Width, box.Height), 0, 0);
@@ -406,8 +413,12 @@ sealed class Tour : Window
         var flat = new Rectangle { Fill = new SolidColorBrush(FlatColour(picture)), Width = 0, Height = 0 };
         var shown = new GeometryGroup { FillRule = FillRule.Nonzero };
         var content = new Image { Source = picture, Width = box.Width, Height = box.Height, Stretch = Stretch.Fill, Clip = shown };
+        var patches = new Canvas { Clip = shown }; // seen only where the window is
+        var pops = new Canvas();
         root.Children.Add(flat);
         root.Children.Add(content);
+        root.Children.Add(patches);
+        root.Children.Add(pops);
         Put(shadow);
         Put(root);
         var origin = box.TopLeft;
@@ -416,71 +427,139 @@ sealed class Tour : Window
         {
             (flat.Width, flat.Height) = (box.Width, box.Height);
             shown.Children.Add(new RectangleGeometry(new Rect(0, 0, box.Width, box.Height)));
+            patches.Visibility = Visibility.Collapsed;
+            foreach (UIElement p in pops.Children) (p.Visibility, p.RenderTransform) = (Visibility.Visible, Transform.Identity);
             (shadow.Opacity, corners.RadiusX, corners.RadiusY) = (.5, r, r);
         });
+        var brushes = new Dictionary<Color, Brush>();
+        Rectangle Patch(Part part)
+        {
+            if (!brushes.TryGetValue(part.Background, out var brush)) { brush = new SolidColorBrush(part.Background); brush.Freeze(); brushes[part.Background] = brush; }
+            var local = Local(part.Box);
+            var patch = new Rectangle { Fill = brush, Width = local.Width + 2, Height = local.Height + 2 };
+            Canvas.SetLeft(patch, local.X - 1);
+            Canvas.SetTop(patch, local.Y - 1);
+            patches.Children.Add(patch);
+            return patch;
+        }
 
-        // The texts and icons come later, so the panes leave their places.
-        var later = new GeometryGroup();
-        foreach (var t in w.Texts) later.Children.Add(new RectangleGeometry(Local(t.Box)));
-        foreach (var i in w.Icons) later.Children.Add(new RectangleGeometry(Local(i)));
-
-        var frame = Add(10 + order, () => true, a => Drag(a, box, 420, now => (flat.Width, flat.Height) = (now.Width, now.Height)));
+        var paneGeometry = new GeometryGroup();
+        foreach (var p in w.Panes) paneGeometry.Children.Add(new RectangleGeometry(Local(p)));
+        var frame = Add(10 + order, () => true, async a =>
+        {
+            await Drag(a, box, 420, now => (flat.Width, flat.Height) = (now.Width, now.Height));
+            var edge = new RectangleGeometry(new Rect(0, 0, 0, box.Height));
+            shown.Children.Add(new CombinedGeometry(GeometryCombineMode.Intersect, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(0, 0, box.Width, box.Height)), paneGeometry), edge));
+            await Run(260, e => edge.Rect = new Rect(0, 0, box.Width * e, box.Height));
+        });
         var panes = w.Panes.Select(p => Add(20 + order, () => frame.Done, async a =>
         {
             var local = Local(p);
             var edge = new RectangleGeometry(new Rect(local.X, local.Y, 0, local.Height));
-            var region = Geometry.Combine(new RectangleGeometry(local), later, GeometryCombineMode.Exclude, null);
-            shown.Children.Add(new CombinedGeometry(GeometryCombineMode.Intersect, region, edge));
+            shown.Children.Add(edge);
             await Drag(a, p, 300, now => edge.Rect = new Rect(local.X, local.Y, now.Width, local.Height));
         })).ToList();
-        Func<bool> AfterPanesOf(Rect part) => () => frame.Done && panes.Where((_, i) => w.Panes[i].Contains(part)).All(j => j.Done);
-        var texts = w.Texts.Select(t => Add(30 + order, AfterPanesOf(t.Box), a => Type(a, t.Box, t.Text.Length, shown, origin))).ToList();
-        var icons = w.Icons.Select(i =>
+        int PaneOf(Rect part)
         {
-            var piece = Piece(picture, Local(i), Local(i));
-            root.Children.Add(piece);
-            finals.Add(() => (piece.Visibility, piece.RenderTransform) = (Visibility.Visible, Transform.Identity));
-            return Add(30 + order, AfterPanesOf(i), async a =>
+            for (int i = 0; i < w.Panes.Count; i++) if (w.Panes[i].Contains(part.TopLeft)) return i;
+            return -1;
+        }
+        Func<bool> After(int pane) => () => frame.Done && (pane < 0 || panes[pane].Done);
+        var work = new List<Job>();
+
+        // Writing, a few lines at a time for each agent, from the top down.
+        foreach (var group in w.Texts.GroupBy(t => PaneOf(t.Box)))
+        {
+            var lines = group.OrderBy(t => t.Box.Y).ThenBy(t => t.Box.X).Select(t => (t.Box, Patch: Patch(t))).ToList();
+            int size = Math.Max(4, (int)Math.Ceiling(lines.Count / 6.0));
+            foreach (var chunk in lines.Chunk(size))
+                work.Add(Add(30 + order, After(group.Key), async a =>
+                {
+                    await Fly(a, new(chunk[0].Box.X, chunk[0].Box.Y + chunk[0].Box.Height / 2));
+                    a.Typing = true;
+                    foreach (var (part, patch) in chunk)
+                    {
+                        var local = Local(part);
+                        var start = a.At;
+                        var to = new Point(part.X, part.Y + part.Height / 2);
+                        if ((to - start).Length > 2) await Run(70, e => a.MoveTo(Between(start, to, e)));
+                        await Run(Math.Clamp(part.Width / scale * .35, 50, 200), e =>
+                        {
+                            double typed = local.Width * e;
+                            Canvas.SetLeft(patch, local.X + typed);
+                            patch.Width = Math.Max(0, local.Width + 1 - typed);
+                            a.MoveTo(new(part.X + typed, part.Y + part.Height / 2));
+                        }, steady: true);
+                        patch.Visibility = Visibility.Collapsed;
+                    }
+                    a.Typing = false;
+                }));
+        }
+        // Icons, eight at a time for each agent.
+        foreach (var group in w.Icons.GroupBy(i => PaneOf(i.Box)))
+        {
+            var icons = group.OrderBy(i => i.Box.Y).ThenBy(i => i.Box.X).Select(i =>
             {
-                await Fly(a, new(i.X + i.Width / 2, i.Y + i.Height / 2));
-                await Pop(piece);
-            });
-        }).ToList();
-        Add(40 + order, () => frame.Done && panes.All(p => p.Done) && texts.All(t => t.Done) && icons.All(i => i.Done), async a =>
+                var local = Local(i.Box);
+                var piece = Piece(picture, local, local);
+                pops.Children.Add(piece);
+                return (i.Box, Patch: Patch(i), Piece: piece);
+            }).ToList();
+            foreach (var chunk in icons.Chunk(8))
+                work.Add(Add(30 + order, After(group.Key), async a =>
+                {
+                    foreach (var (part, patch, piece) in chunk)
+                    {
+                        var start = a.At;
+                        var to = new Point(part.X + part.Width / 2, part.Y + part.Height / 2);
+                        await Run(chunk.Length > 1 ? 110 : 220, e => a.MoveTo(Between(start, to, e)));
+                        patch.Visibility = Visibility.Collapsed;
+                        _ = Pop(piece, 220);
+                    }
+                    await Pause(150);
+                }));
+        }
+        Add(40 + order, () => frame.Done && panes.All(p => p.Done) && work.All(j => j.Done), async a =>
         {
-            // What no pane had is filled in, then the window gets its depth.
-            var rest = new RectangleGeometry(new Rect(0, 0, 0, box.Height));
-            shown.Children.Add(rest);
-            _ = Run(300, e => rest.Rect = new Rect(0, 0, box.Width * e, box.Height));
             await Fly(a, new(box.X + box.Width * .5, box.Y + Math.Min(box.Height * .4, 200 * scale)));
-            await Menu(a, "Add shadow", "Copy", "Paste", "-", "Add shadow", "Round corners", "Add animation", "-", "Write code…");
+            await Menu(a, "Add shadow", ["Copy", "Paste", "-", "Add shadow", "Round corners", "Add animation", "-", "Write code…"]);
             Flash(a, box, "shadow · corners");
             await Run(420, e => (shadow.Opacity, corners.RadiusX, corners.RadiusY) = (e * .5, e * r, e * r));
             built();
         });
     }
 
-    /// <summary>The wallpaper is tossed in behind the windows, from a right-click on the black.</summary>
-    Job PlanBackground(Desk desk, Func<bool> due)
+    /// <summary>
+    /// The wallpaper, added where it will be seen: in the largest empty part of the screen, the rest dimmed for a moment, a selection over it, a
+    /// large menu, and the wallpaper spreads out from the click. Null when no wallpaper can be seen at all.
+    /// </summary>
+    Job? PlanBackground(Desk desk, Func<bool> due)
     {
         var wallpaper = new Image { Source = desk.Wallpaper ?? desk.Picture, Width = screen.Width, Height = screen.Height, Stretch = Stretch.Fill, Opacity = 0, IsHitTestVisible = false };
-        var zoom = new ScaleTransform(1.08, 1.08, screen.Width / 2, screen.Height / 2);
+        var zoom = new ScaleTransform(1.06, 1.06, screen.Width / 2, screen.Height / 2);
         wallpaper.RenderTransform = zoom;
         scene.Children.Insert(0, wallpaper);
-        finals.Add(() => (wallpaper.Opacity, zoom.ScaleX, zoom.ScaleY) = (1, 1, 1));
+        finals.Add(() => (wallpaper.Opacity, zoom.ScaleX, zoom.ScaleY, wallpaper.Clip) = (1, 1, 1, null));
+        if (Shapes.Empty(screen, [.. desk.Windows.Select(w => w.Box), .. desk.Taskbar is { } bar ? new[] { bar } : []]) is not { } empty) return null;
         return Add(15, due, async a =>
         {
-            // Somewhere the black is still empty.
-            var spot = new Point(screen.Width * .5, screen.Height * .45);
-            foreach (var p in new[] { new Point(.15, .2), new Point(.85, .2), new Point(.15, .75), new Point(.85, .75) })
-            {
-                var at = new Point(screen.Width * p.X, screen.Height * p.Y);
-                if (!desk.Windows.Any(w => w.Box.Contains(at))) { spot = at; break; }
-            }
-            await Fly(a, spot);
-            await Menu(a, "Add background", "Copy", "Paste", "-", "Add background", "Add shadow", "Add animation", "-", "Write code…");
-            Flash(a, new Rect(spot.X - 60 * scale, spot.Y - 20 * scale, 120 * scale, 40 * scale), "background");
-            await Run(720, e => (wallpaper.Opacity, zoom.ScaleX, zoom.ScaleY) = (e, 1.08 - .08 * e, 1.08 - .08 * e));
+            var spot = new Rect(empty.X + empty.Width * .08, empty.Y + empty.Height * .08, empty.Width * .84, empty.Height * .84);
+            // The rest of the screen dims, so that this is what is seen.
+            var dim = new Path { Data = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(screen), new RectangleGeometry(spot, 12 * scale, 12 * scale)), Fill = Paint("#000000", 0x8C), Opacity = 0, IsHitTestVisible = false };
+            above.Children.Insert(0, dim);
+            _ = Run(300, e => dim.Opacity = e);
+            await Drag(a, spot, 480);
+            var click = new Point(spot.X + spot.Width / 2, spot.Y + spot.Height / 2);
+            await Fly(a, click);
+            await Menu(a, "Add background", ["Copy", "Paste", "-", "Add background", "Add shadow", "Add animation", "-", "Write code…"], size: 1.3);
+            Flash(a, spot, "background");
+            // Spreads out from where it was clicked, to the farthest corner.
+            double far = new[] { screen.TopLeft, screen.TopRight, screen.BottomLeft, screen.BottomRight }.Max(c => (c - click).Length);
+            var spread = new EllipseGeometry(click, 0, 0);
+            wallpaper.Clip = spread;
+            await Run(820, e => (spread.RadiusX, spread.RadiusY, wallpaper.Opacity, zoom.ScaleX, zoom.ScaleY, dim.Opacity) = (far * e, far * e, Math.Min(1, e * 2), 1.06 - .06 * e, 1.06 - .06 * e, 1 - e));
+            (wallpaper.Clip, wallpaper.Opacity) = (null, 1);
+            above.Children.Remove(dim);
         });
     }
 
@@ -518,7 +597,7 @@ sealed class Tour : Window
     }
 
     /// <summary>Desktop icons, on the wallpaper: the first is copied, the others pasted, each popping in with its name typed.</summary>
-    void PlanIcons(Desk desk, Job background)
+    void PlanIcons(Desk desk, Job? background)
     {
         Job? first = null;
         foreach (var icon in desk.Icons)
@@ -535,7 +614,7 @@ sealed class Tour : Window
             finals.Add(() => { (picture.Visibility, picture.RenderTransform) = (Visibility.Visible, Transform.Identity); shown.Children.Add(new RectangleGeometry(new Rect(0, 0, b.Width, b.Height))); });
             bool isFirst = first is null;
             var copied = first;
-            var job = Add(50, () => background.Done && (copied?.Done ?? true), async a =>
+            var job = Add(50, () => (background?.Done ?? true) && (copied?.Done ?? true), async a =>
             {
                 await Fly(a, new(b.X + b.Width / 2, b.Y + split / 2));
                 _ = Say(a, isFirst ? "Ctrl+C" : "Ctrl+V", 320);
