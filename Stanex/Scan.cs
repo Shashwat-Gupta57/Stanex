@@ -56,7 +56,7 @@ static class Scan
     }
 
     /// <summary>Looks every 0.4 s until it has settled, or for so long at most. The last picture and parts are the ones built.</summary>
-    public static async Task<(BitmapSource Picture, Desk Desk)> UntilSettled(double scale, TimeSpan most, StringBuilder notes)
+    public static async Task<Desk> UntilSettled(double scale, TimeSpan most, StringBuilder notes)
     {
         var looks = new List<Look>();
         var clock = Stopwatch.StartNew();
@@ -64,17 +64,17 @@ static class Scan
         {
             // Off the window's thread: asked from there, UI Automation found none of the taskbar's buttons (seen on 2026-12-22).
             var picture = await Task.Run(Screen.Picture);
-            var desk = await Task.Run(() => Screen.Read(scale, withTexts: false));
-            var look = new Look(desk.Icons.Count, desk.Buttons.Count, desk.Windows.Count, GridOf(picture));
+            var (icons, buttons, windows) = await Task.Run(Screen.Count);
+            var look = new Look(icons, buttons, windows, GridOf(picture));
             notes.AppendLine($"  look at {clock.ElapsedMilliseconds} ms: {look.Icons} icons, {look.Buttons} taskbar buttons, {look.Windows} windows, {(looks.Count == 0 ? "first picture" : $"{Busy(looks[^1], look)} of 640 places changed")}");
             looks.Add(look);
             if (Settled(looks) || clock.Elapsed >= most)
             {
                 notes.AppendLine(Settled(looks) ? $"  settled after {clock.ElapsedMilliseconds} ms" : $"  built without settling, after {clock.ElapsedMilliseconds} ms");
-                // Now what can be read in the windows, once.
-                desk = desk with { Texts = await Task.Run(() => Screen.Read(scale).Texts) };
-                notes.AppendLine($"  {desk.Texts.Count} texts read in the windows, at {clock.ElapsedMilliseconds} ms");
-                return (picture, desk);
+                // Now each window's own picture and its parts, once.
+                var desk = await Task.Run(() => Screen.Read(picture, scale));
+                notes.AppendLine($"  read at {clock.ElapsedMilliseconds} ms: {desk.Windows.Count} windows to build ({desk.Windows.Count(w => w.Picture is not null)} pictured), {desk.Windows.Sum(w => w.Panes.Count)} panes, {desk.Windows.Sum(w => w.Texts.Count)} texts, {desk.Windows.Sum(w => w.Icons.Count)} icons in them; {desk.Icons.Count} desktop icons seen, {desk.Buttons.Count} taskbar buttons, wallpaper {(desk.Wallpaper is null ? "not found" : "found")}");
+                return desk;
             }
             await Task.Delay(400);
         }

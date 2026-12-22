@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Stanex;
 
 int failed = 0;
@@ -7,33 +9,14 @@ void Check(bool ok, string what)
     Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {what}");
     if (!ok) failed++;
 }
-bool Near(double a, double b) => Math.Abs(a - b) < 1;
 
-var screen = new Rect(0, 0, 1920, 1200);
-var desk = new Desk(screen, new Rect(0, 1140, 1920, 60), [new Rect(10, 1145, 50, 50), new Rect(70, 1145, 50, 50)],
-    [(new Rect(20, 20, 80, 90), "Recycle Bin"), (new Rect(20, 120, 80, 90), "Docs")],
-    [(new Rect(300, 100, 800, 600), "Editor"), (new Rect(600, 400, 900, 700), "Browser"), (new Rect(650, 450, 200, 100), "Hidden")], 40);
-var layers = Plan.Of(desk);
-
-Check(Near(layers.Sum(l => l.Shows.GetArea()), screen.Width * screen.Height), "together the layers show the whole screen, each place once");
-Check(layers[0].Kind == LayerKind.Background && layers.Select(l => l.Phase).Zip(layers.Skip(1).Select(l => l.Phase)).All(_ => true) && layers.Where(l => l.Phase == 0).Count() == 1, "the wallpaper comes first, alone");
-var browser = layers.Single(l => l.Kind == LayerKind.Window && l.Text == "Browser");
-// The browser lies under the editor where they cross, and its bottom under the taskbar.
-var editorOverBrowser = new Rect(600, 400, 500, 300);
-Check(Near(browser.Shows.GetArea() + layers.Single(l => l.Kind == LayerKind.Title && l.Text == "Browser").Shows.GetArea(), 900 * 700 - editorOverBrowser.Width * editorOverBrowser.Height - 900 * 0), "a window shows only what isn't covered by those above it");
-Check(layers.Where(l => l.Text == "Hidden").All(l => Near(l.Shows.GetArea(), 0)), "a window that is wholly covered shows nothing");
-Check(layers.Single(l => l.Kind == LayerKind.Title && l.Text == "Editor").Box.Height == 40 && layers.Where(l => l.Kind == LayerKind.TaskButton).Sum(l => l.Count) == 2 && layers.Where(l => l.Kind == LayerKind.Icon).Sum(l => l.Count) == 2, "each window has its title strip, and the taskbar its buttons");
-// A full desktop: 60 icons in 6 columns and 17 taskbar buttons.
-var full = desk with { Windows = [], Icons = [.. Enumerable.Range(0, 60).Select(i => (new Rect(20 + i / 10 * 100, 20 + i % 10 * 100, 80, 90), $"Icon {i}"))], Buttons = [.. Enumerable.Range(0, 17).Select(i => new Rect(10 + i * 52, 1145, 48, 48))] };
-var fullLayers = Plan.Of(full);
-Check(fullLayers.Count(l => l.Kind == LayerKind.Icon) == 1 + 6 && fullLayers.Where(l => l.Kind == LayerKind.Icon).Sum(l => l.Count) == 60 && fullLayers.Count(l => l.Kind == LayerKind.TaskButton) == 5 && Near(fullLayers.Sum(l => l.Shows.GetArea()), screen.Width * screen.Height), "a full desktop is quick: the first icon alone, then a column at a time, and taskbar buttons four at a time");
-Check(Plan.Of(desk with { Taskbar = null, Buttons = [], Icons = [], Windows = [] }) is [{ Kind: LayerKind.Background } only] && Near(only.Shows.GetArea(), screen.Width * screen.Height), "an empty desktop is all wallpaper");
-
-// The editor's texts: two readable, one overlapping the first, one in its title bar.
-var withTexts = desk with { Texts = [(new Rect(330, 170, 200, 20), "File", 0), (new Rect(340, 175, 50, 10), "Inside", 0), (new Rect(330, 230, 300, 20), "Hello world", 0), (new Rect(320, 110, 100, 20), "In the title", 0)] };
-var texted = Plan.Of(withTexts);
-var textLayers = texted.Where(l => l.Kind == LayerKind.Text).ToList();
-Check(textLayers.Select(l => l.Text).SequenceEqual(["File", "Hello world"]) && textLayers.All(l => l.Phase == 2) && Near(texted.Sum(l => l.Shows.GetArea()), screen.Width * screen.Height) && Near(texted.Single(l => l.Kind == LayerKind.Window && l.Text == "Editor").Shows.GetArea() + textLayers.Sum(l => l.Shows.GetArea()), layers.Single(l => l.Kind == LayerKind.Window && l.Text == "Editor").Shows.GetArea()), "a window's texts are written in by the agents: never two in one place, never in the title bar, and the window leaves their places");
+// A window's panes: big enough to see, not the whole window, largest first, never mostly on top of one already taken, at most six.
+var window = new Rect(0, 0, 1000, 1000);
+var panes = Shapes.Panes(window, [window, new Rect(0, 0, 50, 50), new Rect(0, 100, 300, 900), new Rect(300, 100, 700, 900), new Rect(310, 110, 600, 800)]);
+Check(panes.SequenceEqual([new Rect(300, 100, 700, 900), new Rect(0, 100, 300, 900)]), "a window's panes are its big parts, the largest first, never one inside another");
+Check(Shapes.Panes(window, Enumerable.Range(0, 10).Select(i => new Rect(i * 100, 0, 100, 400))).Count == 6, "at most six panes");
+Check(Math.Abs(Shapes.Covered(new Rect(0, 0, 100, 100), [new Rect(50, 0, 100, 100)]) - .5) < .05 && Shapes.Covered(new Rect(0, 0, 100, 100), []) == 0 && Shapes.Covered(new Rect(10, 10, 10, 10), [new Rect(0, 0, 100, 100)]) == 1, "how much of a window those above it cover");
+Check(!Shapes.BackgroundDue(0, 4) && !Shapes.BackgroundDue(1, 4) && Shapes.BackgroundDue(2, 4) && Shapes.BackgroundDue(2, 3) && Shapes.BackgroundDue(0, 0), "the wallpaper comes once half the windows are built");
 
 var now = new DateTime(2026, 12, 22, 9, 0, 0, DateTimeKind.Utc);
 Check(Boot.Choose((500, now.AddMinutes(-2)), 400, now) == 500 && Boot.Choose((500, now.AddMinutes(-2)), 500, now) is null && Boot.Choose((500, now.AddHours(-2)), 400, now) == 500 && Boot.Choose((500, now.AddHours(-4)), 400, now) is null && Boot.Choose(null, 0, now) is null, "plays a new start once, also after a slow sign-in, but not hours later");
@@ -48,43 +31,42 @@ if (args.Contains("real"))
 {
     // This PC's desktop, read as the agents will build it: only how many parts, never their names.
     var clock = System.Diagnostics.Stopwatch.StartNew();
-    var real = Stanex.Screen.Read(1.25);
-    var planned = Plan.Of(real);
-    Console.WriteLine($"this desktop: screen {real.Screen}, taskbar {(real.Taskbar is null ? "none" : "found")}, {real.Buttons.Count} taskbar buttons, {real.Icons.Count} icons, {real.Windows.Count} windows, {planned.Count} layers, {planned.Count(l => l.Shows.GetArea() < 1)} hidden; read in {clock.ElapsedMilliseconds} ms");
+    var real = Stanex.Screen.Read(Stanex.Screen.Picture(), 1.25);
+    Console.WriteLine($"this desktop: taskbar {(real.Taskbar is null ? "none" : "found")}, {real.Buttons.Count} taskbar buttons, {real.Icons.Count} icons, {real.Windows.Count} windows ({real.Windows.Count(w => w.Picture is not null)} pictured, {real.Windows.Sum(w => w.Panes.Count)} panes, {real.Windows.Sum(w => w.Texts.Count)} texts, {real.Windows.Sum(w => w.Icons.Count)} icons), wallpaper {(real.Wallpaper is null ? "not found" : "found")}; read in {clock.ElapsedMilliseconds} ms");
 }
 if (args.Contains("exclude")) Exclusion.Check();
-if (args is ["frames", var folder]) Frames.Take(desk with { Icons = [.. desk.Icons, (new Rect(20, 220, 80, 90), "Music"), (new Rect(20, 320, 80, 90), "Games")], Texts = [(new Rect(330, 170, 240, 20), "Welcome to the editor", 0), (new Rect(330, 204, 360, 20), "Open a file to begin", 0), (new Rect(630, 470, 320, 20), "Search the web", 1), (new Rect(630, 504, 400, 20), "Bookmarks and history", 1)] }, folder);
+if (args is ["frames", var folder]) Frames.Take(folder);
 Console.WriteLine(failed == 0 ? "All passed" : $"{failed} failed");
 return failed == 0 ? 0 : 1;
 
 // Pictures of the tour on a painted desktop, in a window far off the screen: dotnet run --project Stanex.Tests -- frames <folder>
 static class Frames
 {
-    public static void Take(Desk desk, string folder)
+    public static void Take(string folder)
     {
         var thread = new Thread(() =>
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Startup += async (_, _) =>
             {
+                var desk = Painted();
                 var tour = new Tour(desk.Screen, 1.25, new Point(-9000, 0)) { ShowActivated = false };
                 tour.Show();
-                _ = tour.Play(Paint(desk), Plan.Of(desk));
+                var playing = tour.Play(desk);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                foreach (double at in new[] { 0.9, 1.8, 2.8, 3.8, 5.0, 6.5 })
+                for (double at = 0.5; !playing.IsCompleted && at < 20; at += 0.5)
                 {
-                    while (clock.Elapsed.TotalSeconds < at) await Task.Delay(20);
-                    if (!tour.IsVisible) break;
-                    var visual = (FrameworkElement)tour.Content;
-                    var shot = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(desk.Screen.Width / 2.5), (int)(desk.Screen.Height / 2.5), 96 / 2.0, 96 / 2.0, System.Windows.Media.PixelFormats.Pbgra32);
-                    shot.Render(visual);
-                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
-                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(shot));
-                    using var file = System.IO.File.Create(System.IO.Path.Combine(folder, $"tour-{at:0.0}.png"));
+                    while (clock.Elapsed.TotalSeconds < at && !playing.IsCompleted) await Task.Delay(10);
+                    if (playing.IsCompleted) break;
+                    var shot = new RenderTargetBitmap((int)(desk.Screen.Width / 2.5), (int)(desk.Screen.Height / 2.5), 96 / 2.0, 96 / 2.0, PixelFormats.Pbgra32);
+                    shot.Render((FrameworkElement)tour.Content);
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(shot));
+                    using var file = System.IO.File.Create(System.IO.Path.Combine(folder, $"tour-{at:00.0}.png"));
                     encoder.Save(file);
                 }
-                await tour.Finished;
-                Console.WriteLine($"tour took {clock.Elapsed.TotalSeconds:0.0} s");
+                await playing;
+                Console.WriteLine($"tour: {tour.Smoothness}");
                 app.Shutdown();
             };
             app.Run();
@@ -94,32 +76,63 @@ static class Frames
         thread.Join();
     }
 
-    /// <summary>A desktop painted from the same boxes: wallpaper, taskbar, icons and windows with title bars.</summary>
-    static System.Windows.Media.Imaging.BitmapSource Paint(Desk desk)
+    record Painting(Rect Box, string Title, bool Dark, Rect[] Panes, Part[] Texts, Rect[] Icons);
+
+    /// <summary>A desktop painted from boxes, with the same parts a real one is read into: wallpaper, icons, two windows, the taskbar.</summary>
+    static Desk Painted()
     {
-        var visual = new System.Windows.Media.DrawingVisual();
+        var screen = new Rect(0, 0, 1920, 1200);
+        var bar = new Rect(0, 1140, 1920, 60);
+        Rect[] buttons = [.. Enumerable.Range(0, 6).Select(i => new Rect(800 + i * 54, 1146, 48, 48))];
+        DeskIcon[] icons = [.. new[] { "Recycle Bin", "Docs", "Music", "Games" }.Select((name, i) => new DeskIcon(new Rect(20, 20 + i * 100, 80, 90), name))];
+        Painting[] windows =
+        [
+            new(new Rect(250, 90, 820, 620), "Editor", true, [new Rect(250, 130, 190, 580), new Rect(440, 130, 630, 580)],
+                [new(new Rect(264, 100, 60, 20), "Editor"), new(new Rect(460, 150, 300, 22), "Welcome to the editor"), new(new Rect(460, 186, 420, 22), "Open a file to begin writing"), new(new Rect(460, 222, 360, 22), "or press Ctrl+N for a new one"), new(new Rect(264, 190, 150, 20), "src"), new(new Rect(264, 220, 150, 20), "Program.cs")],
+                [new Rect(262, 144, 28, 28), new Rect(298, 144, 28, 28), new Rect(334, 144, 28, 28)]),
+            new(new Rect(760, 330, 1040, 720), "Browser", false, [new Rect(760, 370, 1040, 50), new Rect(760, 420, 1040, 630)],
+                [new(new Rect(776, 340, 90, 20), "New tab"), new(new Rect(880, 382, 220, 24), "dev.talken.in"), new(new Rect(820, 470, 460, 34), "Build something lovely"), new(new Rect(820, 520, 560, 22), "Eight cursors put your desktop together"), new(new Rect(820, 552, 440, 22), "each time your PC starts.")],
+                [new Rect(772, 382, 26, 26), new Rect(806, 382, 26, 26), new Rect(840, 382, 26, 26), new Rect(1760, 382, 26, 26)]),
+        ];
+        var wallpaper = Render(screen, g => g.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x1d, 0x4e, 0x89), Color.FromRgb(0x8a, 0x3f, 0x9e), 30), null, screen));
+        var picture = Render(screen, g =>
+        {
+            g.DrawImage(wallpaper, screen);
+            foreach (var icon in icons) { g.DrawRoundedRectangle(Brushes.Gold, null, new Rect(icon.Box.X + 20, icon.Box.Y + 6, 40, 40), 6, 6); Label(g, icon.Name, new Rect(icon.Box.X + 4, icon.Box.Y + 60, 72, 20), Brushes.White, 12); }
+            foreach (var w in windows) Window(g, w);
+            g.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1c, 0x1c, 0x22)), null, bar);
+            foreach (var button in buttons) g.DrawRoundedRectangle(Brushes.SteelBlue, null, new Rect(button.X + 8, button.Y + 8, button.Width - 16, button.Height - 16), 6, 6);
+        });
+        // Each window pictured on its own, as PrintWindow gives it; the list goes from the top one down.
+        var deskWindows = windows.Reverse().Select(w => new DeskWindow(0, w.Box, w.Title, Render(w.Box, g => Window(g, w), w.Box.TopLeft), w.Panes, w.Texts, w.Icons)).ToList();
+        return new Desk(screen, picture, wallpaper, bar, buttons, icons, deskWindows, 1.25);
+
+        static void Window(DrawingContext g, Painting w)
+        {
+            var ink = w.Dark ? Brushes.Gainsboro : Brushes.Black;
+            g.DrawRectangle(new SolidColorBrush(w.Dark ? Color.FromRgb(0x1e, 0x1e, 0x24) : Color.FromRgb(0xf6, 0xf6, 0xf8)), null, w.Box);
+            g.DrawRectangle(new SolidColorBrush(w.Dark ? Color.FromRgb(0x2a, 0x2a, 0x32) : Color.FromRgb(0xe4, 0xe6, 0xec)), null, w.Panes[0]);
+            foreach (var t in w.Texts) Label(g, t.Text, t.Box, ink, t.Box.Height * .7);
+            foreach (var (i, n) in w.Icons.Select((i, n) => (i, n))) g.DrawRoundedRectangle(new SolidColorBrush((Color)ColorConverter.ConvertFromString(new[] { "#5b9bff", "#3ddc84", "#ffc247", "#f472b6" }[n % 4])), null, i, 6, 6);
+        }
+    }
+
+    static BitmapSource Render(Rect box, Action<DrawingContext> paint, Point? from = null)
+    {
+        var visual = new DrawingVisual();
         using (var g = visual.RenderOpen())
         {
-            g.DrawRectangle(new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromRgb(0x1d, 0x4e, 0x89), System.Windows.Media.Color.FromRgb(0x8a, 0x3f, 0x9e), 30), null, desk.Screen);
-            foreach (var (box, name) in desk.Icons) { g.DrawRoundedRectangle(System.Windows.Media.Brushes.Gold, null, new Rect(box.X + 20, box.Y + 6, 40, 40), 6, 6); Label(g, name, box.X + 6, box.Y + 54); }
-            foreach (var (box, title) in desk.Windows.Reverse())
-            {
-                g.DrawRectangle(System.Windows.Media.Brushes.WhiteSmoke, null, box);
-                g.DrawRectangle(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x20, 0x20, 0x24)), null, new Rect(box.X, box.Y, box.Width, desk.TitleHeight));
-                Label(g, title, box.X + 14, box.Y + 10);
-                for (int line = 0; line < 8; line++) g.DrawRectangle(System.Windows.Media.Brushes.LightGray, null, new Rect(box.X + 30, box.Y + 70 + line * 34, box.Width * (0.3 + line % 3 * 0.15), 12));
-            }
-            if (desk.Taskbar is { } bar) g.DrawRectangle(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x18, 0x18, 0x1c)), null, bar);
-            foreach (var button in desk.Buttons) g.DrawRoundedRectangle(System.Windows.Media.Brushes.SteelBlue, null, new Rect(button.X + 6, button.Y + 6, button.Width - 12, button.Height - 12), 6, 6);
+            if (from is { } at) g.PushTransform(new TranslateTransform(-at.X, -at.Y));
+            paint(g);
         }
-        var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)desk.Screen.Width, (int)desk.Screen.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        var picture = new RenderTargetBitmap((int)box.Width, (int)box.Height, 96, 96, PixelFormats.Pbgra32);
         picture.Render(visual);
         picture.Freeze();
         return picture;
-
-        static void Label(System.Windows.Media.DrawingContext g, string text, double x, double y) =>
-            g.DrawText(new System.Windows.Media.FormattedText(text, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new System.Windows.Media.Typeface("Segoe UI"), 14, System.Windows.Media.Brushes.White, 1), new Point(x, y));
     }
+
+    static void Label(DrawingContext g, string text, Rect box, Brush ink, double size) =>
+        g.DrawText(new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, ink, 1) { MaxTextWidth = box.Width + 200 }, new Point(box.X, box.Y));
 }
 
 // Whether a window marked like Stanex's cover is left out of the picture of the screen: dotnet run --project Stanex.Tests -- exclude

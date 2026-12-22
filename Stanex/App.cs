@@ -78,13 +78,11 @@ static class App
                 }
                 tour.Activate(); // made while the sign-in screen had the keyboard
             }
-            var (picture, desk) = await Scan.UntilSettled(scale, waitForDesktop ? TimeSpan.FromSeconds(12) : TimeSpan.Zero, notes);
-            var layers = Plan.Of(desk);
-            Describe(layers, notes);
+            var desk = await Scan.UntilSettled(scale, waitForDesktop ? TimeSpan.FromSeconds(12) : TimeSpan.Zero, notes);
             Write(notes);
             long building = clock.ElapsedMilliseconds;
-            await tour.Play(picture, layers);
-            notes.AppendLine($"built in {(clock.ElapsedMilliseconds - building) / 1000.0:0.0} s{(tour.WasSkipped ? ", skipped" : "")}; {clock.ElapsedMilliseconds / 1000.0:0.0} s in all");
+            await tour.Play(desk);
+            notes.AppendLine($"built in {(clock.ElapsedMilliseconds - building) / 1000.0:0.0} s{(tour.WasSkipped ? ", skipped" : "")} ({tour.Smoothness}); {clock.ElapsedMilliseconds / 1000.0:0.0} s in all");
             Write(notes);
             app.Shutdown();
         };
@@ -100,8 +98,7 @@ static class App
             var notes = new StringBuilder($"Stanex {typeof(App).Assembly.GetName().Version?.ToString(3)}, diagnose, {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
             notes.AppendLine($"  newest start of Windows: {(Boot.Newest() is { } start ? $"record {start.Record} at {start.At.ToLocalTime():yyyy-MM-dd HH:mm:ss}" : "none in the log")}; to be played now: {(Boot.ToPlay() is { } record ? record : "no")}");
             notes.AppendLine($"  installed: {Installer.IsInstalled}; signed in and unlocked: {IsUnlocked()}; scale {GetDpiForSystem() / 96.0:0.00}");
-            var (_, desk) = await Scan.UntilSettled(GetDpiForSystem() / 96.0, TimeSpan.FromSeconds(4), notes);
-            Describe(Plan.Of(desk), notes);
+            await Scan.UntilSettled(GetDpiForSystem() / 96.0, TimeSpan.FromSeconds(4), notes);
             var file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Notes)!, "diagnose.txt");
             Write(notes, file);
             Console.Write(notes);
@@ -110,9 +107,6 @@ static class App
         };
         app.Run();
     }
-
-    static void Describe(List<Layer> layers, StringBuilder notes) =>
-        notes.AppendLine($"  {layers.Count} layers: {string.Join(", ", layers.GroupBy(l => l.Kind).Select(g => $"{g.Count()} {g.Key}"))}; {layers.Count(l => l.Shows.GetArea() < 1)} wholly covered");
 
     static void Write(StringBuilder notes, string? file = null)
     {
