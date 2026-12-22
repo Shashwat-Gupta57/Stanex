@@ -55,6 +55,19 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
   wait until signed in (the input desktop is "Default") and Explorer has its taskbar and desktop, 1.2 s more, picture what is under the
   black, and build.
 
+## No desktop seen before it is built
+
+- Waking from hibernation: Task Scheduler starts Stanex about 3 s after the PC is back. Dyna (4.9.2 and later) keeps its black covers up as the
+  screen comes back, until Stanex says its own black is up (the event `Local\Stanex.Covering`, set once its cover shows), at most 8 s.
+  Windows hidden from screen pictures, such as those covers, are never built.
+- Starting from shutdown: `--shell-on` makes Stanex this user's shell (`HKCU\...\Winlogon\Shell` = `"Stanex.exe" --shell`, no rights
+  needed). At sign-in Windows starts Stanex in place of Explorer: it shows its black, then starts Explorer, and builds once Explorer has
+  the desktop ready. Explorer is started whatever happens (`finally`), and not playing starts it at once. While Explorer starts, the value
+  is set aside (Explorer starts as the shell only when it is the one Windows names), and put back once the taskbar is there: should Stanex
+  fail in between, the next sign-in is simply Explorer's. `--shell-off` and uninstalling remove it. If the screen is ever black with no
+  taskbar: Ctrl+Shift+Esc, Run new task, `explorer`, then `Stanex.exe --shell-off`.
+- One Stanex plays at a time (`Local\Stanex.Playing`), as the shell and the task can both start it at sign-in.
+
 ## Notes of each run
 
 - `%LOCALAPPDATA%\Stanex\last-run.txt`: version, why (start record or try), when it was signed in, when the taskbar and desktop were there,
@@ -72,4 +85,4 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
 
 ## Not yet
 
-- No flash after hibernation (Dyna covering the screen before it), a shell mode for starts from shutdown, sound, several monitors, settings.
+- Sound, several monitors, settings.

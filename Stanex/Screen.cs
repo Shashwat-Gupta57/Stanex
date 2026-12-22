@@ -115,6 +115,8 @@ static class Screen
     // ---- windows
 
     /// <summary>Windows that can be seen, from the top one down, as the window manager draws them (without their shadow); never Stanex's own.</summary>
+    [DllImport("user32")] static extern bool GetWindowDisplayAffinity(nint window, out uint affinity);
+
     static List<(nint Handle, Rect Box, string Title)> Windows(nint taskbar)
     {
         var found = new List<(nint, Rect, string)>();
@@ -124,6 +126,7 @@ static class Screen
             if (window == taskbar || !IsWindowVisible(window) || IsIconic(window)) return true;
             GetWindowThreadProcessId(window, out int owner);
             if (owner == self) return true; // its own black cover would hide everything (seen on 2026-12-22)
+            if (GetWindowDisplayAffinity(window, out uint affinity) && affinity != 0) return true; // not in pictures of the screen, such as Dyna's covers
             if (DwmGetWindowAttribute(window, 14 /* cloaked */, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
             if ((GetWindowLongW(window, -20) & 0x80 /* tool window */) != 0) return true;
             var title = new StringBuilder(256);

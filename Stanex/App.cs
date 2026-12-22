@@ -6,7 +6,8 @@ namespace Stanex;
 
 /// <summary>
 /// Stanex, the startup animations executor. --start (from its task): plays once after a real power-on. --try, or opening it: plays now
-/// (and installs it first, if it isn't). --install / --quiet-install, --uninstall. --diagnose: looks at the desktop as a start would, and
+/// (and installs it first, if it isn't). --install / --quiet-install, --uninstall. --shell-on / --shell-off: Stanex starts in place of
+/// Explorer at sign-in (--shell), shows its black, and starts Explorer; for a start from shutdown without the desktop seen first. --diagnose: looks at the desktop as a start would, and
 /// writes what it saw. Each run leaves its notes in %LOCALAPPDATA%\Stanex\last-run.txt: numbers only, never names or pictures.
 /// </summary>
 static class App
@@ -26,10 +27,24 @@ static class App
                     Installer.Uninstall();
                     return 0;
                 case "--start":
-                    if (!SystemParameters.ClientAreaAnimation) return 0; // Windows' animation effects are off
-                    if (Boot.ToPlay() is not { } start) return 0; // not a power-on, or played already
-                    Boot.Played(start);
+                    if (ToPlay() is not { } start) return 0;
                     Play(waitForDesktop: true, $"start {start}");
+                    return 0;
+                case "--shell":
+                    // Windows started Stanex in place of Explorer: Explorer starts whatever happens, once the black is up if it plays.
+                    try
+                    {
+                        if (ToPlay() is { } first) Play(waitForDesktop: true, $"start {first}, as the shell", whenCovered: StartExplorer);
+                    }
+                    finally { StartExplorer(); }
+                    return 0;
+                case "--shell-on":
+                    Installer.ShellOn();
+                    Console.WriteLine("Stanex now starts before Explorer at your sign-in. Undo with --shell-off.");
+                    return 0;
+                case "--shell-off":
+                    Installer.ShellOff();
+                    Console.WriteLine("Explorer starts by itself again at your sign-in.");
                     return 0;
                 case "--diagnose":
                     Diagnose();
@@ -43,14 +58,36 @@ static class App
         catch (Exception e) when (e is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             Console.Error.WriteLine(e.Message); // for whoever installs it, such as Dyna
-            if (mode is not ("--quiet-install" or "--start" or "--uninstall")) MessageBox.Show($"Stanex: {e.Message}", "Stanex", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (mode is not ("--quiet-install" or "--start" or "--uninstall" or "--shell")) MessageBox.Show($"Stanex: {e.Message}", "Stanex", MessageBoxButton.OK, MessageBoxImage.Warning);
             return 1;
         }
     }
 
+    static Mutex? playing;
+    static EventWaitHandle? covering;
+    static bool explorerStarted;
+
+    /// <summary>The start to play now, marked as played; one Stanex at a time, as both the shell and the task can start it at sign-in.</summary>
+    static long? ToPlay()
+    {
+        if (!SystemParameters.ClientAreaAnimation) return null; // Windows' animation effects are off
+        playing = new Mutex(true, @"Local\Stanex.Playing", out bool mine);
+        if (!mine) return null;
+        if (Boot.ToPlay() is not { } start) return null; // not a power-on, or played already
+        Boot.Played(start);
+        return start;
+    }
+
+    static void StartExplorer()
+    {
+        if (explorerStarted || FindWindowW("Shell_TrayWnd", null) != 0) return;
+        explorerStarted = true;
+        Installer.StartExplorer(() => FindWindowW("Shell_TrayWnd", null) != 0);
+    }
+
     static readonly string Notes = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Boot.State)!, "last-run.txt");
 
-    static void Play(bool waitForDesktop, string why)
+    static void Play(bool waitForDesktop, string why, Action? whenCovered = null)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async (_, _) =>
@@ -64,6 +101,10 @@ static class App
             tour.Show();
             tour.Activate(); // for Esc
             await Task.Delay(150);
+            // Dyna keeps the screen black after waking from hibernation until this is set, so that the desktop isn't seen in between.
+            covering = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\Stanex.Covering");
+            covering.Set();
+            if (whenCovered is not null) await Task.Run(whenCovered);
             if (waitForDesktop)
             {
                 await Ready(notes, clock);
@@ -97,7 +138,7 @@ static class App
         {
             var notes = new StringBuilder($"Stanex {typeof(App).Assembly.GetName().Version?.ToString(3)}, diagnose, {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
             notes.AppendLine($"  newest start of Windows: {(Boot.Newest() is { } start ? $"record {start.Record} at {start.At.ToLocalTime():yyyy-MM-dd HH:mm:ss}" : "none in the log")}; to be played now: {(Boot.ToPlay() is { } record ? record : "no")}");
-            notes.AppendLine($"  installed: {Installer.IsInstalled}; signed in and unlocked: {IsUnlocked()}; scale {GetDpiForSystem() / 96.0:0.00}");
+            notes.AppendLine($"  installed: {Installer.IsInstalled}; before Explorer (--shell-on): {Installer.IsShell}; signed in and unlocked: {IsUnlocked()}; scale {GetDpiForSystem() / 96.0:0.00}");
             await Scan.UntilSettled(GetDpiForSystem() / 96.0, TimeSpan.FromSeconds(4), notes);
             var file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Notes)!, "diagnose.txt");
             Write(notes, file);

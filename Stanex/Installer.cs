@@ -18,6 +18,44 @@ static class Installer
 
     public static bool IsInstalled => File.Exists(Exe);
 
+    // ---- shell mode: Stanex starts before Explorer at sign-in, so a start from shutdown is black before the desktop is seen
+
+    const string Winlogon = @"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
+    static string ShellCommand => $"\"{Exe}\" --shell";
+
+    /// <summary>Whether this user's shell is Stanex (which starts Explorer at once).</summary>
+    public static bool IsShell => Registry.CurrentUser.OpenSubKey(Winlogon)?.GetValue("Shell") is string shell && shell.Contains("Stanex", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Only for this user, and only if it is installed. Windows asks for no rights for it.</summary>
+    public static void ShellOn()
+    {
+        if (!IsInstalled) Install();
+        using var key = Registry.CurrentUser.CreateSubKey(Winlogon);
+        key.SetValue("Shell", ShellCommand);
+    }
+
+    /// <summary>Explorer is this user's shell again, as Windows has it.</summary>
+    public static void ShellOff()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(Winlogon, writable: true);
+        if (key?.GetValue("Shell") is string shell && shell.Contains("Stanex", StringComparison.OrdinalIgnoreCase)) key.DeleteValue("Shell");
+    }
+
+    /// <summary>
+    /// Explorer starts as the shell only when it is the shell Windows names, so the value is set aside while it starts, and put back once the
+    /// taskbar is there. Should Stanex fail in between, the next sign-in simply starts Explorer.
+    /// </summary>
+    public static void StartExplorer(Func<bool> taskbarThere)
+    {
+        bool wasShell = IsShell;
+        if (wasShell) ShellOff();
+        Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false })?.Dispose();
+        if (!wasShell) return;
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < until && !taskbarThere()) Thread.Sleep(100);
+        ShellOn();
+    }
+
     public static void Install()
     {
         Directory.CreateDirectory(Folder);
@@ -45,6 +83,7 @@ static class Installer
     /// <summary>Everything goes: the task, the entry, what it remembers, and its folder once it has ended.</summary>
     public static void Uninstall()
     {
+        ShellOff(); // first: a shell that isn't there would leave the next sign-in black
         try { Run("schtasks.exe", $"/Delete /TN {Task} /F"); }
         catch (InvalidOperationException) { } // there was none
         Registry.CurrentUser.DeleteSubKeyTree(Key, throwOnMissingSubKey: false);
