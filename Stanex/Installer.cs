@@ -29,13 +29,20 @@ static class Installer
     /// <summary>Only for this user, and only if it is installed. Windows asks for no rights for it.</summary>
     public static void ShellOn()
     {
+        File.Delete(ShellOffMark);
         if (!IsInstalled) Install();
-        using var key = Registry.CurrentUser.CreateSubKey(Winlogon);
-        key.SetValue("Shell", ShellCommand);
+        SetShell();
     }
 
-    /// <summary>Explorer is this user's shell again, as Windows has it.</summary>
-    public static void ShellOff()
+    /// <summary>Explorer is this user's shell again, as Windows has it, also after updates.</summary>
+    public static void TurnShellOff()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ShellOffMark)!);
+        File.WriteAllText(ShellOffMark, "");
+        ShellOff();
+    }
+
+    static void ShellOff()
     {
         using var key = Registry.CurrentUser.OpenSubKey(Winlogon, writable: true);
         if (key?.GetValue("Shell") is string shell && shell.Contains("Stanex", StringComparison.OrdinalIgnoreCase)) key.DeleteValue("Shell");
@@ -53,7 +60,7 @@ static class Installer
         if (!wasShell) return;
         var until = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < until && !taskbarThere()) Thread.Sleep(100);
-        ShellOn();
+        SetShell();
     }
 
     public static void Install()
@@ -78,6 +85,17 @@ static class Installer
         entry.SetValue("NoModify", 1);
         entry.SetValue("NoRepair", 1);
         entry.SetValue("EstimatedSize", (int)(new FileInfo(Exe).Length / 1024));
+        // Before Explorer by default, or a start from shutdown shows the desktop for seconds before Task Scheduler starts Stanex; unless turned off.
+        if (!File.Exists(ShellOffMark)) SetShell();
+    }
+
+    /// <summary>Remembers --shell-off, so that updates don't turn it on again.</summary>
+    static string ShellOffMark => Path.Combine(Path.GetDirectoryName(Boot.State)!, "shell-off");
+
+    static void SetShell()
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(Winlogon);
+        key.SetValue("Shell", ShellCommand);
     }
 
     /// <summary>Everything goes: the task, the entry, what it remembers, and its folder once it has ended.</summary>

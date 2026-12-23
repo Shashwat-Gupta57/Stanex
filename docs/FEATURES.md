@@ -13,7 +13,7 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
   the taskbar covers (grid of 32 × 20), for the background. Both tested.
 - `Shapes.Panes`: of the parts UI Automation gives, the big ones (3% to 85% of the window), largest first, none mostly on top of one
   already taken, at most six. `Shapes.Covered`: how much of a box those above it cover (windows 90% covered are left out, desktop
-  icons half covered too). `Shapes.BackgroundDue`: the wallpaper comes once half the windows are built. All tested.
+  icons half covered too; all desktop icons are read, up to 500). `Shapes.BackgroundDue`: the wallpaper comes once half the windows are built. All tested.
 
 ## Reading the desktop (`Screen.cs`)
 
@@ -67,7 +67,9 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
 - Waking from hibernation: Task Scheduler starts Stanex about 3 s after the PC is back. Dyna (4.9.2 and later) keeps its black covers up as the
   screen comes back, until Stanex says its own black is up (the event `Local\Stanex.Covering`, set once its cover shows), at most 8 s.
   Windows hidden from screen pictures, such as those covers, are never built.
-- Starting from shutdown: `--shell-on` makes Stanex this user's shell (`HKCU\...\Winlogon\Shell` = `"Stanex.exe" --shell`, no rights
+- Starting from shutdown (also Fast Startup): Task Scheduler starts Stanex up to 10 s after sign-in (seen on 2026-12-23), so installing makes Stanex
+  this user's shell by default (`--shell-off` turns it off and is remembered in `%LOCALAPPDATA%\Stanex\shell-off`, so updates keep it off;
+  `--shell-on` turns it on again). As the shell (`HKCU\...\Winlogon\Shell` = `"Stanex.exe" --shell`, no rights
   needed). At sign-in Windows starts Stanex in place of Explorer: it shows its black, then starts Explorer, and builds once Explorer has
   the desktop ready. Explorer is started whatever happens (`finally`), and not playing starts it at once. While Explorer starts, the value
   is set aside (Explorer starts as the shell only when it is the one Windows names), and put back once the taskbar is there: should Stanex

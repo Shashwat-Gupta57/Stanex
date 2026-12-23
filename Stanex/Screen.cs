@@ -98,7 +98,7 @@ static class Screen
         }
         if (list == 0) return [];
         return Ask(() => AutomationElement.FromHandle(list).FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
-            .Cast<AutomationElement>().Select(i => new DeskIcon(i.Current.BoundingRectangle, i.Current.Name)).Where(i => !i.Box.IsEmpty).Take(80).ToList()) ?? [];
+            .Cast<AutomationElement>().Select(i => new DeskIcon(i.Current.BoundingRectangle, i.Current.Name)).Where(i => !i.Box.IsEmpty).Take(500).ToList()) ?? []; // all of them: 80 left out a full desktop's last column (seen on 2026-12-23)
     }
 
     /// <summary>Windows' own copy of the wallpaper, made to fill the screen as "Fill" does. Null when there is none.</summary>

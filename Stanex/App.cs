@@ -43,7 +43,7 @@ static class App
                     Console.WriteLine("Stanex now starts before Explorer at your sign-in. Undo with --shell-off.");
                     return 0;
                 case "--shell-off":
-                    Installer.ShellOff();
+                    Installer.TurnShellOff();
                     Console.WriteLine("Explorer starts by itself again at your sign-in.");
                     return 0;
                 case "--diagnose":
