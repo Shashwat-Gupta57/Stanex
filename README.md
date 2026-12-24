@@ -27,8 +27,8 @@ The picture of your screen is taken into memory for the animation and never save
 
 ## Status
 
-Prototype: the build of the desktop, played by hand. To come: playing by itself after a power-on, settings, more animations, an
-installer, and Dyna offering it in its setup. See [docs/FEATURES.md](docs/FEATURES.md).
+It plays by itself after each power-on, installs itself, and Dyna offers it and keeps it up to date. Only the main monitor, without sound and
+settings so far. How it works: [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Why not before the lock screen?
 
