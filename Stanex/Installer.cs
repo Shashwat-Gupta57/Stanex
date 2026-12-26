@@ -7,7 +7,7 @@ using Microsoft.Win32;
 namespace Stanex;
 
 /// <summary>
-/// Installs Stanex for this user only, without administrator rights: its exe in %LOCALAPPDATA%\Programs\Stanex, a task in Task Scheduler that
+/// Installs Stanex for this user only, without administrator rights: its two exes in %LOCALAPPDATA%\Programs\Stanex, a task in Task Scheduler that
 /// starts it when you sign in and when Windows writes a new start (waking from hibernation signs nobody in), and an entry in Apps.
 /// </summary>
 static class Installer
@@ -16,14 +16,17 @@ static class Installer
     public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Stanex");
     public static readonly string Exe = Path.Combine(Folder, "Stanex.exe");
 
+    /// <summary>Black at once, then all the rest (Stanex.Start).</summary>
+    public static readonly string Starter = Path.Combine(Folder, "StanexStart.exe");
+
     public static bool IsInstalled => File.Exists(Exe);
 
     // ---- shell mode: Stanex starts before Explorer at sign-in, so a start from shutdown is black before the desktop is seen
 
     const string Winlogon = @"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
-    static string ShellCommand => $"\"{Exe}\" --shell";
+    static string ShellCommand => $"\"{Starter}\" --shell";
 
-    /// <summary>Whether this user's shell is Stanex (which starts Explorer at once).</summary>
+    /// <summary>Whether this user's shell is StanexStart (which starts Explorer at once).</summary>
     public static bool IsShell => Registry.CurrentUser.OpenSubKey(Winlogon)?.GetValue("Shell") is string shell && shell.Contains("Stanex", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Only for this user, and only if it is installed. Windows asks for no rights for it.</summary>
@@ -48,29 +51,18 @@ static class Installer
         if (key?.GetValue("Shell") is string shell && shell.Contains("Stanex", StringComparison.OrdinalIgnoreCase)) key.DeleteValue("Shell");
     }
 
-    /// <summary>
-    /// Explorer starts as the shell only when it is the shell Windows names, so the value is set aside while it starts, and put back once the
-    /// taskbar is there. Should Stanex fail in between, the next sign-in simply starts Explorer.
-    /// </summary>
-    public static void StartExplorer(Func<bool> taskbarThere)
-    {
-        bool wasShell = IsShell;
-        if (wasShell) ShellOff();
-        Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false })?.Dispose();
-        if (!wasShell) return;
-        var until = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < until && !taskbarThere()) Thread.Sleep(100);
-        SetShell();
-    }
-
     public static void Install()
     {
         Directory.CreateDirectory(Folder);
+        // First: a shell that isn't there would leave the next sign-in black.
+        using (var from = typeof(Installer).Assembly.GetManifestResourceStream("StanexStart.exe") ?? throw new InvalidOperationException("This build can't be installed: it was made without StanexStart.exe."))
+        using (var to = File.Create(Starter))
+            from.CopyTo(to);
         if (!string.Equals(Environment.ProcessPath, Exe, StringComparison.OrdinalIgnoreCase)) File.Copy(Environment.ProcessPath!, Exe, overwrite: true);
         var xml = Path.Combine(Path.GetTempPath(), $"stanex-{Guid.NewGuid():N}.xml");
         try
         {
-            File.WriteAllText(xml, TaskXml($@"{Environment.UserDomainName}\{Environment.UserName}", Exe), Encoding.Unicode);
+            File.WriteAllText(xml, TaskXml($@"{Environment.UserDomainName}\{Environment.UserName}", Starter), Encoding.Unicode);
             Run("schtasks.exe", $"/Create /TN {Task} /XML \"{xml}\" /F");
         }
         finally { File.Delete(xml); }

@@ -15,7 +15,7 @@ administrator rights) and plays once. From then on it plays by itself after each
 Settings > Extensions. Remove it in Windows' Apps like any other app.
 
 - `Stanex.exe --try` plays now. Esc skips.
-- After a start from shutdown, black comes before the desktop: Stanex starts before Explorer at your sign-in, and starts Explorer itself.
+- After a start from shutdown, black comes before the desktop: a tiny program of Stanex starts before Explorer at your sign-in, makes the screen black, and starts Explorer and Stanex behind it.
   `Stanex.exe --shell-off` turns that off (the desktop is then seen for a few seconds first), `--shell-on` back on. If you ever sign in to a
   black screen without a taskbar: Ctrl+Shift+Esc, Run new task, `explorer`. After hibernation, Dyna keeps the screen black for Stanex.
 - `Stanex.exe --diagnose` shows what it would build, as numbers, without showing anything.

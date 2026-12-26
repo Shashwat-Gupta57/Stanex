@@ -55,7 +55,7 @@ static class Scan
         return grid;
     }
 
-    /// <summary>Looks every 0.4 s until it has settled, or for so long at most. The last picture and parts are the ones built.</summary>
+    /// <summary>Looks every 0.25 s until it has settled, or for so long at most. The last picture and parts are the ones built.</summary>
     public static async Task<Desk> UntilSettled(double scale, TimeSpan most, StringBuilder notes)
     {
         var looks = new List<Look>();
@@ -76,7 +76,7 @@ static class Scan
                 notes.AppendLine($"  read at {clock.ElapsedMilliseconds} ms: {desk.Windows.Count} windows to build ({desk.Windows.Count(w => w.Picture is not null)} pictured), {desk.Windows.Sum(w => w.Panes.Count)} panes, {desk.Windows.Sum(w => w.Texts.Count)} texts, {desk.Windows.Sum(w => w.Icons.Count)} icons in them; {desk.Icons.Count} desktop icons seen, {desk.Buttons.Count} taskbar buttons, wallpaper {(desk.Wallpaper is null ? "not found" : "found")}");
                 return desk;
             }
-            await Task.Delay(400);
+            await Task.Delay(250);
         }
     }
 }

@@ -28,7 +28,7 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
 
 ## Scanning until settled (`Scan.cs`)
 
-- Behind the black, every 0.4 s: a picture (made coarse: brightness of 32 × 20 cells) and the counts. Settled when the counts are the same
+- Behind the black, every 0.25 s: a picture (made coarse: brightness of 32 × 20 cells) and the counts. Settled when the counts are the same
   three looks in a row and at most 16 of the 640 cells changed noticeably between the last two (a blinking cursor, a clock or a video don't
   count); at most 12 s after a power-on, at once for --try. Then everything is read once (`Screen.Read`).
 
@@ -58,21 +58,26 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
 - `--install` (also when it is just opened): the exe goes to `%LOCALAPPDATA%\Programs\Stanex`, a task "Stanex" in Task Scheduler runs
   `--start` at this user's sign-in and at each new event 27 (waking from hibernation signs nobody in), only while signed in, with this
   user's rights; and an entry in Apps (`--uninstall` removes all, also what it remembers). No administrator rights.
-- `--start`: if a start is to be played, black over the screen at once (left out of screen pictures, `SetWindowDisplayAffinity`), then
-  wait until signed in (Windows says the session is unlocked, WTSSessionInfoEx, and the input desktop is "Default"; the desktop alone isn't enough, as the lock screen shows on it too) and Explorer has its taskbar and desktop, 1.2 s more, picture what is under the
-  black, and build.
+- `StanexStart.exe --start` (the task, or Dyna): if a start is to be played, black at once, and then `Stanex.exe --play` behind it. That waits until
+  signed in (Windows says the session is unlocked, WTSSessionInfoEx, and the input desktop is "Default"; the desktop alone isn't enough, as the lock
+  screen shows on it too), Explorer has its taskbar and desktop, and it has settled; then it pictures what is under the black, and builds.
 
 ## No desktop seen before it is built
 
-- Waking from hibernation: Task Scheduler starts Stanex about 3 s after the PC is back. Dyna (4.9.2 and later) keeps its black covers up as the
-  screen comes back, until Stanex says its own black is up (the event `Local\Stanex.Covering`, set once its cover shows), at most 8 s.
+- `StanexStart.exe` (`Stanex.Start`, compiled to machine code, 2 MB, carried inside `Stanex.exe`) is black on the screen about 30 ms after it is
+  started. Stanex itself takes 0.5 s for that with everything in memory, 1.2 s when throttled, and more from the disk on battery (measured
+  2026-12-26); up to 1.3.0 that long the screen was seen. Its window is painted by Windows, without WPF or a graphics driver.
+- It stays above whatever opens meanwhile (`Raise`): Explorer's taskbar is topmost too and came above the black before.
+- It ends when Stanex draws (the event `Local\Stanex.Draws`), when Stanex has ended, or after 45 s at a sign-in, should Stanex hang.
+- Waking from hibernation: Dyna (5.9.1 and later) keeps its black covers up as the screen comes back and starts `StanexStart --start` itself; Task
+  Scheduler does it about 3 s after the PC is back. The covers go once StanexStart is black (the event `Local\Stanex.Covering`), at most 8 s.
   Windows hidden from screen pictures, such as those covers, are never built.
-- Starting from shutdown (also Fast Startup): Task Scheduler starts Stanex up to 10 s after sign-in (seen on 2026-12-23), so installing makes Stanex
+- Starting from shutdown (also Fast Startup): Task Scheduler starts Stanex up to 10 s after sign-in (seen on 2026-12-23), so installing makes StanexStart
   this user's shell by default (`--shell-off` turns it off and is remembered in `%LOCALAPPDATA%\Stanex\shell-off`, so updates keep it off;
-  `--shell-on` turns it on again). As the shell (`HKCU\...\Winlogon\Shell` = `"Stanex.exe" --shell`, no rights
-  needed). At sign-in Windows starts Stanex in place of Explorer: it shows its black, then starts Explorer, and builds once Explorer has
-  the desktop ready. Explorer is started whatever happens (`finally`), and not playing starts it at once. While Explorer starts, the value
-  is set aside (Explorer starts as the shell only when it is the one Windows names), and put back once the taskbar is there: should Stanex
+  `--shell-on` turns it on again). As the shell (`HKCU\...\Winlogon\Shell` = `"StanexStart.exe" --shell`, no rights
+  needed). At sign-in Windows starts it in place of Explorer: it is black, then starts Explorer and Stanex at the same time behind it.
+  Explorer is started whatever happens, on a thread of its own. While Explorer starts, the value
+  is set aside (Explorer starts as the shell only when it is the one Windows names), and put back once the taskbar is there: should it
   fail in between, the next sign-in is simply Explorer's. `--shell-off` and uninstalling remove it. If the screen is ever black with no
   taskbar: Ctrl+Shift+Esc, Run new task, `explorer`, then `Stanex.exe --shell-off`.
 - One Stanex plays at a time (`Local\Stanex.Playing`), as the shell and the task can both start it at sign-in.

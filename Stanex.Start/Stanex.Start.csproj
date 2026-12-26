@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Compiled to machine code, without .NET: it has to be on the screen before anything else is, and Stanex itself takes half a second to start, or several on battery. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>StanexStart</AssemblyName>
+    <RootNamespace>Stanex</RootNamespace>
+    <Product>Stanex</Product>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationManifest>..\Stanex\app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Stanex\Boot.cs" />
+    <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.1" />
+  </ItemGroup>
+
+</Project>

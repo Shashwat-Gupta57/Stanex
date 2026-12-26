@@ -6,7 +6,7 @@
     <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
     <AssemblyName>Stanex</AssemblyName>
     <RootNamespace>Stanex</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <Product>Stanex</Product>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -21,8 +21,24 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <PublishReadyToRun>true</PublishReadyToRun> <!-- starts sooner, above all on battery -->
+    <PublishReadyToRunComposite>false</PublishReadyToRunComposite>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- StanexStart.exe is carried inside, so there is still one file to download. Only when publishing: compiling it to machine code takes a while. -->
+  <Target Name="CarryStart" BeforeTargets="AssignTargetPaths" Condition="'$(_IsPublishing)' == 'true'">
+    <MSBuild Projects="..\Stanex.Start\Stanex.Start.csproj" Targets="Restore" Properties="Restoring=1" RemoveProperties="PublishDir;OutputPath;RuntimeIdentifier;SelfContained;PublishSingleFile" />
+    <MSBuild Projects="..\Stanex.Start\Stanex.Start.csproj" Targets="Publish" Properties="PublishDir=$(MSBuildProjectDirectory)\$(IntermediateOutputPath)start\" RemoveProperties="OutputPath;RuntimeIdentifier;SelfContained;PublishSingleFile" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)start\StanexStart.exe" LogicalName="StanexStart.exe" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <!-- Large, and little of it is used. -->
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Stanex.Tests" />
