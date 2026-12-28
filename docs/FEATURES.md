@@ -48,7 +48,7 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
   the click behind the windows. The
   desktop icons come after it: the first copied, the others pasted, each popping in with its name typed.
 - Idle agents drift a little. After 9 s what is left goes 2.6 times as fast. At the end they leave, and the window fades over the live
-  desktop. About 8–9 s on a painted desktop with two windows and four icons, 120+ frames a second off the screen. Esc skips.
+  desktop. About 8–9 s on a painted desktop with two windows and four icons, 120+ frames a second off the screen. Esc quits.
 
 ## When it plays (`Boot.cs`, `Installer.cs`, `App.cs`)
 
@@ -81,6 +81,9 @@ Read with the code: `Stanex/` (the app), `Stanex.Tests/` (tests, and pictures of
   fail in between, the next sign-in is simply Explorer's. `--shell-off` and uninstalling remove it. If the screen is ever black with no
   taskbar: Ctrl+Shift+Esc, Run new task, `explorer`, then `Stanex.exe --shell-off`.
 - One Stanex plays at a time (`Local\Stanex.Playing`), as the shell and the task can both start it at sign-in.
+
+- Esc quits at any time, whoever has the keyboard (Explorer takes it as it starts): it is a hot key, of StanexStart while its black is up (then it ends Stanex too), and then of
+  the tour. The screen is there at once; early on, Explorer may still be putting the desktop together.
 
 ## Notes of each run
 

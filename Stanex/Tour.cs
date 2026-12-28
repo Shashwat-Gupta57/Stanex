@@ -56,10 +56,29 @@ sealed class Tour : Window
             var handle = new WindowInteropHelper(this).Handle;
             SetWindowDisplayAffinity(handle, 0x11 /* left out of pictures of the screen */);
             SetWindowPos(handle, -1 /* topmost */, (int)at.X, (int)at.Y, (int)screen.Width, (int)screen.Height, 0x0040 /* show */);
+            HwndSource.FromHwnd(handle).AddHook(OnMessage);
+            TakeEscape(handle);
         };
     }
 
-    void Skip() => (skipped, ending) = (true, true);
+    void Skip()
+    {
+        (skipped, ending) = (true, true);
+        Hide(); // at once; what is still moving ends by itself, and in any case soon
+        _ = Task.Delay(1500).ContinueWith(_ => Environment.Exit(0));
+    }
+
+    /// <summary>Esc also when another program has the keyboard, such as Explorer as it starts. StanexStart has it as long as its black is up.</summary>
+    async void TakeEscape(nint handle)
+    {
+        while (!ending && !RegisterHotKey(handle, 1, 0x4000 /* once */, 0x1B)) await Task.Delay(50);
+    }
+
+    nint OnMessage(nint window, int message, nint a, nint b, ref bool handled)
+    {
+        if (message == 0x0312 /* hot key */) Skip();
+        return 0;
+    }
 
     // ---- time
 
@@ -696,6 +715,7 @@ sealed class Tour : Window
         done.TrySetResult();
     }
 
+    [DllImport("user32")] static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
     [DllImport("user32")] static extern bool SetWindowDisplayAffinity(nint window, uint affinity);
     [DllImport("user32")] static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 }

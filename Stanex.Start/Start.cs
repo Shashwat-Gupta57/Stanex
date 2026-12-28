@@ -14,6 +14,7 @@ static unsafe class Start
     const string Winlogon = @"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
     const uint Quit = 0x0400 /* WM_USER */;
     static nint cover;
+    static readonly ManualResetEvent escape = new(false);
 
     static int Main(string[] arguments)
     {
@@ -60,7 +61,7 @@ static unsafe class Start
         using var stanex = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Stanex.exe"), $"--play {start} {(shell ? "shell" : "task")} {covered:0}") { UseShellExecute = false })!;
         using var ended = new ManualResetEvent(false) { SafeWaitHandle = new(stanex.Handle, ownsHandle: false) };
         // After hibernation it waits until somebody signs in, half an hour at most. At a sign-in somebody has, so if nothing comes, something is wrong.
-        if (WaitHandle.WaitAny([draws, ended], shell ? TimeSpan.FromSeconds(45) : TimeSpan.FromMinutes(31)) == WaitHandle.WaitTimeout) stanex.Kill();
+        if (WaitHandle.WaitAny([draws, ended, escape], shell ? TimeSpan.FromSeconds(45) : TimeSpan.FromMinutes(31)) is WaitHandle.WaitTimeout or 2) stanex.Kill();
     }
 
     /// <summary>
@@ -99,6 +100,7 @@ static unsafe class Start
         UpdateWindow(cover);
         SetWinEventHook(0x8002 /* shown */, 0x8004 /* order */, 0, &OnOther, 0, 0, 2 /* not its own */);
         SetTimer(cover, 1, 50, 0);
+        RegisterHotKey(cover, 1, 0x4000 /* once */, 0x1B /* Esc, whoever has the keyboard */);
         DwmFlush();
     }
 
@@ -110,6 +112,10 @@ static unsafe class Start
             case Quit: DestroyWindow(window); return 0;
             case 0x0002 /* destroyed */: PostQuitMessage(0); return 0;
             case 0x0010 /* close */: return 0; // Alt+F4
+            case 0x0312 /* hot key */:
+                ShowWindow(window, 0); // at once; the rest follows
+                escape.Set();
+                return 0;
             case 0x0020 /* cursor */: SetCursor(0); return 1;
             case 0x0113 /* timer */: Raise(); return 0;
             case 0x007E /* resolution */: SetWindowPos(window, -1, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0x0010); return 0;
@@ -138,6 +144,7 @@ static unsafe class Start
     [DllImport("user32")] static extern void PostQuitMessage(int code);
     [DllImport("user32")] static extern bool DestroyWindow(nint window);
     [DllImport("user32")] static extern bool ShowWindow(nint window, int how);
+    [DllImport("user32")] static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
     [DllImport("user32")] static extern bool UpdateWindow(nint window);
     [DllImport("user32")] static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32")] static extern nint GetWindow(nint window, uint which);

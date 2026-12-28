@@ -44,12 +44,42 @@ if (args.Contains("real"))
 }
 if (args.Contains("exclude")) Exclusion.Check();
 if (args is ["frames", var folder]) Frames.Take(folder);
+if (args is ["escape"]) Frames.Escape();
 Console.WriteLine(failed == 0 ? "All passed" : $"{failed} failed");
 return failed == 0 ? 0 : 1;
 
 // Pictures of the tour on a painted desktop, in a window far off the screen: dotnet run --project Stanex.Tests -- frames <folder>
 static class Frames
 {
+    /// <summary>Esc in the middle, as Windows tells of it, whoever has the keyboard: the tour is gone at once, and Stanex ends.</summary>
+    public static void Escape()
+    {
+        var thread = new Thread(() =>
+        {
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.Startup += async (_, _) =>
+            {
+                var desk = Painted();
+                var tour = new Tour(desk.Screen, 1.25, new Point(-9000, 0)) { ShowActivated = false };
+                tour.Show();
+                var playing = tour.Play(desk);
+                await Task.Delay(1500);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                SendMessageW(new System.Windows.Interop.WindowInteropHelper(tour).Handle, 0x0312, 1, 0);
+                Console.WriteLine($"{(!tour.IsVisible ? "ok  " : "FAIL")}  gone {clock.ElapsedMilliseconds} ms after Esc");
+                await Task.WhenAny(playing, Task.Delay(1400));
+                Console.WriteLine($"{(playing.IsCompletedSuccessfully ? "ok  " : "late")}  all of it ended after {clock.ElapsedMilliseconds} ms");
+                app.Shutdown();
+            };
+            app.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32")] static extern nint SendMessageW(nint window, int message, nint a, nint b);
+
     public static void Take(string folder)
     {
         var thread = new Thread(() =>
